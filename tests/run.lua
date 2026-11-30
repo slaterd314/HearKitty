@@ -144,6 +144,59 @@ test("Retail uses frequent power events and deduplicates regular updates", funct
 	notes(World, "1.ogg:Master")
 end)
 
+test("Retail and Mists secondary trackers read the correct power enum", function()
+	for _, Case in ipairs({
+		{ "retail", "PALADIN", nil, "HOLY_POWER", 9 },
+		{ "retail", "MONK", 269, "CHI", 12 },
+		{ "retail", "WARLOCK", nil, "SOUL_SHARDS", 7 },
+		{ "retail", "MAGE", 62, "ARCANE_CHARGES", 16 },
+		{ "retail", "EVOKER", nil, "ESSENCE", 19 },
+		{ "mists", "PALADIN", nil, "HOLY_POWER", 9 },
+		{ "mists", "MONK", nil, "CHI", 12 },
+		{ "mists", "WARLOCK", nil, "SOUL_SHARDS", 7 },
+	}) do
+		local World = newWorld(Case[1])
+		World.Class, World.Spec = Case[2], Case[3]
+		World:Load()
+		World:Enter()
+		local Reads = World.Reads
+		World:Fire("UNIT_POWER_UPDATE", "player", "COMBO_POINTS")
+		assert(World.Reads == Reads and World.TargetReads == 0)
+		World:Power(1, Case[4])
+		assert(World.LastCountPower == Case[5] and World.LastCapPower == Case[5], Case[4])
+		notes(World, "1.ogg:Master")
+	end
+end)
+
+test("Retail spec changes switch tracker eligibility without stale notes", function()
+	local World = newWorld("retail")
+	World.Class, World.Spec = "MAGE", 63
+	World:Load()
+	World:Enter()
+	assert(not World.Events.UNIT_POWER_UPDATE)
+	World.Spec, World.Count = 62, 1
+	World:Fire("PLAYER_SPECIALIZATION_CHANGED", "player")
+	World:Power(3, "ARCANE_CHARGES")
+	notes(World, "2.ogg:Master")
+	World.Spec = 64
+	World:Fire("PLAYER_SPECIALIZATION_CHANGED", "player")
+	assert(not World.Events.UNIT_POWER_UPDATE and not World.Scripts.OnUpdate)
+	World:Advance(1)
+	notes(World, "2.ogg:Master")
+end)
+
+test("Essence at zero clears queued cues and stays quiet", function()
+	local World = newWorld("retail")
+	World.Class = "EVOKER"
+	World:Load()
+	World:Enter()
+	World:Power(2, "ESSENCE")
+	World:Power(0, "ESSENCE")
+	assert(not World.Scripts.OnUpdate)
+	World:Advance(1)
+	notes(World, "1.ogg:Master")
+end)
+
 test("secrets, invalid power, and readable zero", function()
 	local World = ready("retail")
 	local Compat = World.Addon.Compat
