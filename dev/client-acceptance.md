@@ -12,15 +12,15 @@
 
 ## Live verification
 
-The installed builds below came from `.build.info`. Retail and Forever have a user-reported smoke pass on revision 2. The three Classic clients and the detailed context checks remain open.
+The installed builds below came from `.build.info`. Retail and Forever have a user-reported smoke pass on revision 2. The maintainer deferred live testing of the three Classic clients. Detailed Retail and Forever context checks remain open.
 
 | Client | Installed build | Package and settings | Gameplay |
 | --- | --- | --- | --- |
 | Retail | `12.1.5.70961` | Revision 2 startup and saved options verified. Tester reported that the addon worked. | General smoke pass on revision 2. Class, exact cues, and restricted contexts were not reported. |
 | Forever | `1.60.1.71139` | Revision 2 startup and saved options verified. Tester reported that the addon worked. | General smoke pass on revision 2. Revision 1 additionally had explicit confirmation of audible combo-point tones. Specific revision 2 scenarios remain open. |
-| Classic Era | `1.15.9.70576` | Revision 2 clean install verified on disk. In-client settings pending. | Pending |
-| Burning Crusade Classic Anniversary | `2.5.6.70577` | Revision 2 clean install verified on disk. In-client settings pending. | Pending |
-| Mists of Pandaria Classic | `5.5.4.71089` | Revision 2 was staged and verified. The current addon directory has a standalone Mists manifest and six differences from revision 2, including Lua files. | Pending on the revision 2 archive. |
+| Classic Era | `1.15.9.70576` | Revision 2 clean install verified on disk. In-client settings deferred. | Deferred |
+| Burning Crusade Classic Anniversary | `2.5.6.70577` | Revision 2 clean install verified on disk. In-client settings deferred. | Deferred |
+| Mists of Pandaria Classic | `5.5.4.71089` | Revision 2 was staged and verified. The current addon directory has a standalone Mists manifest and six differences from revision 2, including Lua files. | Deferred. Re-stage revision 2 before testing it. |
 
 On November 30, 2026, all 25 files in the original candidate ZIP matched the files under Forever's `Interface/AddOns/HearKitty` byte for byte. The running executable reported product version `1.60.1.71139`. At 3:04 p.m. ET, the client wrote a new per-character `KittyOptions` table with the five expected fields. The in-game tester confirmed the Settings panel, preview, and combo-point tones on that archive.
 
