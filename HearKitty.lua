@@ -165,27 +165,28 @@ local function ScheduleSample()
 	end
 end
 
-local trackerEvents = {
-	"UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "PLAYER_TARGET_CHANGED",
-	"COMBO_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-	"PVP_MATCH_STATE_CHANGED",
-}
+local trackerEvents = {}
+
+local function RegisterTrackerEvent(Frame, Event)
+	if Compat.RegisterEvent(Frame, Event) then trackerEvents[#trackerEvents + 1] = Event end
+end
 
 local function RefreshTracker(Frame, Reset)
 	local Tracker = Compat.SelectTracker()
 	if activeTracker ~= Tracker then
 		for _, Event in ipairs(trackerEvents) do Frame:UnregisterEvent(Event) end
+		trackerEvents = {}
 		activeTracker = Tracker
 		if Tracker then
-			Compat.RegisterEvent(Frame, "UNIT_POWER_UPDATE")
-			Compat.RegisterEvent(Frame, "UNIT_MAXPOWER")
-			Compat.RegisterEvent(Frame, "PLAYER_REGEN_DISABLED")
-			Compat.RegisterEvent(Frame, "PLAYER_REGEN_ENABLED")
-			if Compat.HasPreparationSignal() then Compat.RegisterEvent(Frame, "PVP_MATCH_STATE_CHANGED") end
+			RegisterTrackerEvent(Frame, "UNIT_POWER_UPDATE")
+			RegisterTrackerEvent(Frame, "UNIT_POWER_FREQUENT")
+			RegisterTrackerEvent(Frame, "UNIT_MAXPOWER")
+			RegisterTrackerEvent(Frame, "PLAYER_REGEN_DISABLED")
+			RegisterTrackerEvent(Frame, "PLAYER_REGEN_ENABLED")
+			if Compat.HasPreparationSignal() then RegisterTrackerEvent(Frame, "PVP_MATCH_STATE_CHANGED") end
 			if Tracker.TargetBound then
-				Compat.RegisterEvent(Frame, "UNIT_POWER_FREQUENT")
-				Compat.RegisterEvent(Frame, "PLAYER_TARGET_CHANGED")
-				Compat.RegisterEvent(Frame, "COMBO_TARGET_CHANGED")
+				RegisterTrackerEvent(Frame, "PLAYER_TARGET_CHANGED")
+				RegisterTrackerEvent(Frame, "COMBO_TARGET_CHANGED")
 			end
 		end
 		Reset = true
