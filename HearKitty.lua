@@ -555,11 +555,17 @@ end
 -- Hear Kitty methods
 ------------------------------------------------------------
 
--- Resets all Hear Kitty options.  Used to set the saved variable to a default state.
+local function SetOption(Key, Value)
+	if KittyOptions[Key] == Value then return end
+	KittyOptions[Key] = Value
+	if addon.SettingsChanged then addon.SettingsChanged(Key) end
+end
+
+-- Resets Hear Kitty's known options to their defaults.
 function KittyResetOptions()
 	if type(KittyOptions) ~= "table" then KittyOptions = {} end
 	for key, value in pairs(defaultOptions) do
-		KittyOptions[key] = value
+		SetOption(key, value)
 	end
 end
 
@@ -607,14 +613,14 @@ end
 -- Enables or disables Hear Kitty sound effects.
 function KittyEnable(Enabled)
 	VgerCore.Assert(Enabled == true or Enabled == false, "New value should be true or false.")
-	KittyOptions.Enabled = Enabled
+	SetOption("Enabled", Enabled)
 	KittyStopTimer()
 end
 
 -- Sets the channel that Hear Kitty sound effects play through.
 function KittySetSoundChannel(Channel)
-	VgerCore.Assert(Channel ~= nil, "Usage: KittySetSoundChannel(\"Channel\"), where Channel can be Master, SFX, Music, or Ambience.")
-	KittyOptions.Channel = Channel
+	if not soundChannels[Channel] then return end
+	SetOption("Channel", Channel)
 end
 
 -- Prints a message stating whether or not Hear Kitty is enabled.
@@ -629,13 +635,13 @@ end
 -- Enables or disables double crit sounds.
 function KittyEnableDoubleCrits(Double)
 	VgerCore.Assert(Double == true or Double == false, "New value should be true or false.")
-	KittyOptions.DoubleCrits = Double
+	SetOption("DoubleCrits", Double)
 end
 
 -- Enables or disables "only play 5" mode.
 function KittyEnableOnlyPlay5(OnlyPlay5)
 	VgerCore.Assert(OnlyPlay5 == true or OnlyPlay5 == false, "New value should be true or false.")
-	KittyOptions.OnlyPlay5 = OnlyPlay5
+	SetOption("OnlyPlay5", OnlyPlay5)
 end
 
 -- Plays the appropriate sound effect for when the number of combo points changes.
@@ -876,7 +882,11 @@ function KittySelectSoundPack(Name)
 		return
 	end
 
-	KittyOptions.SoundPack = Name
+	addon.SetSoundPackPreference(Name)
+end
+
+function addon.SetSoundPackPreference(Name)
+	SetOption("SoundPack", Name)
 end
 
 -- Returns the internal name of the currently selected sound pack.
