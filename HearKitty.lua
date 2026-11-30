@@ -19,17 +19,12 @@ local KittyLoadTime = GetTime()
 local KittyTimerCountdown = 0
 
 -- Other
-local KittyEverHadBuffCharges = false
-local KittyEverHadHolyPowerCharges = false
-local KittyEverHadChi = false
 local KittyThisResourceDecays = false -- Does this resource decay over time?  (For example, Holy Power.  Not counting expiring buffs.)
 local KittyLastSoundPlayed = 0
 local KittyQueueActive = false
 local KittySoundOnTimer = nil
 local KittyRequeuesOnTimer = 0
-local KittyIsInArenaPreparation = false
 local KittyIsFirstBuffChange = true
-local KittyLastComboPoints = 0 -- not to be confused with KittyLastSoundPlayed
 
 -- Sound packs (the default sound pack is actually registered later in the file)
 local KittySoundPacks = { }
@@ -102,6 +97,7 @@ end
 function addon.ReadActiveResource()
 	if not activeTracker then return nil, nil, "unsupported" end
 	if Compat.SelectTracker() ~= activeTracker then return nil, nil, "context-changed" end
+	if Compat.IsPreparingForPvp() then return nil, nil, "pvp-preparation" end
 	return Compat.ReadTracker(activeTracker)
 end
 
@@ -132,6 +128,7 @@ end
 local trackerEvents = {
 	"UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "PLAYER_TARGET_CHANGED",
 	"COMBO_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+	"PVP_MATCH_STATE_CHANGED",
 }
 
 local function RefreshTracker(Frame, Reset)
@@ -144,6 +141,7 @@ local function RefreshTracker(Frame, Reset)
 			Compat.RegisterEvent(Frame, "UNIT_MAXPOWER")
 			Compat.RegisterEvent(Frame, "PLAYER_REGEN_DISABLED")
 			Compat.RegisterEvent(Frame, "PLAYER_REGEN_ENABLED")
+			if Compat.HasPreparationSignal() then Compat.RegisterEvent(Frame, "PVP_MATCH_STATE_CHANGED") end
 			if Tracker.TargetBound then
 				Compat.RegisterEvent(Frame, "UNIT_POWER_FREQUENT")
 				Compat.RegisterEvent(Frame, "PLAYER_TARGET_CHANGED")
@@ -184,7 +182,8 @@ function KittyOnEvent(self, Event, arg1, arg2)
 			InvalidateResource()
 			ScheduleSample()
 		end
-	elseif Event == "COMBO_TARGET_CHANGED" or Event == "PLAYER_REGEN_DISABLED" or Event == "PLAYER_REGEN_ENABLED" then
+	elseif Event == "COMBO_TARGET_CHANGED" or Event == "PLAYER_REGEN_DISABLED"
+		or Event == "PLAYER_REGEN_ENABLED" or Event == "PVP_MATCH_STATE_CHANGED" then
 		ScheduleSample()
 	end
 end
@@ -220,364 +219,6 @@ function KittyInitialize()
 		Compat.RegisterEvent(KittyCoreFrame, Event)
 	end
 
-end
-
--- When the player's spec changes, reset some of what we know about the character.
-function KittyOnSpecChange()
-	KittyLastSoundPlayed = 0
-	KittyStopTimer()
-end
-
--- Called whenever the player's buffs change.
-function KittyOnBuffsChange()
-	-- Look for stacks of the various buffs we care about.
-	local BuffCharges, _
-	local _, Class = UnitClass("player")
-	local Spec
-	if GetSpecialization then Spec = GetSpecialization() end
-
-	-- Check for the Preparation and Arena Preparation buffs.
-	KittyIsInArenaPreparation = false
-	BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 44521) -- Preparation
-	if BuffCharges ~= nil then -- BuffCharges will be 0 when the buff exists and nil when it isn't
-		KittyIsInArenaPreparation = true
-	else
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 32727) -- Arena Preparation
-		if BuffCharges ~= nil then
-			KittyIsInArenaPreparation = true
-		end
-	end
-	BuffCharges = nil -- otherwise we'll skip checks for the real buffs
-
-	-- Frost mages' Icicles, only with Glacial Spike talent
-	if BuffCharges == nil and VgerCore.IsMainline and Class == "MAGE" and Spec == 3 then
-		local _, _, _, HasGlacialSpike = GetTalentInfo(7, 3, 1) -- Row 7, Column 3, Primary (1) spec (surprisingly, this still works in 10.0 where it's no longer in that position)
-		if HasGlacialSpike then
-			BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 205473)
-			if BuffCharges then
-				KittyThisResourceDecays = true
-				KittyCurrentMaxStacks = 5
-			end
-		end
-	end
-
-	-- Fire mages' Blessing of the Sun King talent
-	if BuffCharges == nil and VgerCore.IsMainline and Class == "MAGE" and Spec == 2 then
-		local Blessings = KittyAuraStacks("player", "PLAYER HELPFUL", 383883)
-		if Blessings then
-			-- The eighth and final stack is actually a separate buff.
-			Blessings = 8
-		else
-			Blessings = KittyAuraStacks("player", "PLAYER HELPFUL", 383882)
-		end
-		-- Count 5 tones from 4 to 8 stacks
-		if Blessings and Blessings > 3 then
-			KittyThisResourceDecays = false
-			BuffCharges = Blessings - 3
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- Enhancement shamans' Maelstrom Weapon
-	if BuffCharges == nil and VgerCore.IsMainline and Class == "SHAMAN" and Spec == 2 then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 344179)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			-- In 9.0.2, Maelstrom Weapon worked similarly to Anticipation combo points: it stacks up to 10, but you only spend up to 5.
-			-- KittyCurrentMaxStacks = 5
-			-- As of 11.0, you should never spend before 5, 8 is the recommended minimum, and 10 is the ideal max.
-			KittyCurrentMaxStacks = 3
-			if BuffCharges < 5 then
-				BuffCharges = 0
-			elseif BuffCharges < 8 then
-				BuffCharges = 1
-			elseif BuffCharges < 10 then
-				BuffCharges = 2
-			else
-				BuffCharges = 3
-			end
-		end
-	elseif BuffCharges == nil and (VgerCore.IsWrath or VgerCore.IsCataclysm) and Class == "SHAMAN" then
-		-- Maelstrom Weapon (enhancement)
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 53817)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		else
-			-- Lightning Shield (elemental)
-			BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 324)
-			if BuffCharges then
-				-- If we've never had more than 3 stacks of Lightning Shield due to the Rolling Thunder talent,
-				-- we should ignore all stacks of Lightning Shield less than 5.
-				if BuffCharges < 5 and not KittyEverHadRollingThunderCharges then
-					BuffCharges = nil
-				else
-					if BuffCharges < 5 then
-						BuffCharges = nil
-					else
-						BuffCharges = BuffCharges - 4
-					end
-					KittyThisResourceDecays = true -- when hit!
-					KittyCurrentMaxStacks = 5
-					KittyEverHadRollingThunderCharges = true
-				end
-			end
-		end
-	end
-
-	-- Mistweaver Monk: Teachings of the Monastery
-	if BuffCharges == nil and Class == "MONK" and Spec == 2 then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 202090)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			-- Prior to 11.0 / The War Within this was 3 stacks.
-			KittyCurrentMaxStacks = 4
-		end
-	end
-
-	-- Unholy death knight: Shadow Infusion (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "DEATHKNIGHT" then
-		BuffCharges = KittyAuraStacks("pet", "PLAYER HELPFUL", 91342)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- Discipline priest: Evangelism (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "PRIEST" then
-		-- Evangelism is 81661. Dark Evangelism is 87118 but is for shadow priests which
-		-- already have shadow orbs to track, so we ignore Dark Evangelism.
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 81661)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- Shadow priest: Shadow Orb (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "PRIEST" then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 77487)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 3
-		end
-	end
-
-	-- Marksmanship hunter: Ready, Set, Aim and Fire! (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "HUNTER" then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 82926)
-		if BuffCharges then
-			-- Five stacks is a different buff, Fire!
-			BuffCharges = 5
-		else
-			-- One through four is Ready, Set, Aim.
-			BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 82925)
-		end
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- If we didn't find any buffs, it's possible that we've already had a buff before and it's worn off.
-	if BuffCharges == nil then BuffCharges = 0 end
-
-	if (BuffCharges > 0 or KittyEverHadBuffCharges) and (BuffCharges ~= KittyLastSoundPlayed) then
-		-- Buff charges may have changed.  Play the new sound effect.
-		-- (No-op if the number actually hasn't changed.)
-		KittyComboSound(BuffCharges)
-		KittyEverHadBuffCharges = BuffCharges > 0
-	end
-
-end
-
-function KittyOnHolyPowerChange()
-	if UnitLevel("player") < 2 then return end -- Can't spend holy power before level 2, so don't play any sounds.
-	local HolyPowerCharges = UnitPower("player", Enum.PowerType.HolyPower)
-	if (HolyPowerCharges > 0 or KittyEverHadHolyPowerCharges) and (HolyPowerCharges ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.HolyPower)
-		KittyThisResourceDecays = true
-		KittyComboSound(HolyPowerCharges)
-		KittyEverHadHolyPowerCharges = true
-	end
-end
-
-function KittyOnChiChange()
-	if UnitLevel("player") < 3 then return end -- Can't spend chi before level 3, so don't play any sounds.
-	local Chi = UnitPower("player", Enum.PowerType.Chi)
-	if (Chi > 0 or KittyEverHadChi) and (Chi ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.Chi) -- usually 4, but can be 5 with the talent Ascension
-		KittyThisResourceDecays = true
-		KittyComboSound(Chi)
-		KittyEverHadChi = true
-	end
-end
-
-function KittyOnSoulShardsChange()
-	local SoulShards = UnitPower("player", Enum.PowerType.SoulShards)
-	if SoulShards ~= KittyLastSoundPlayed then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.SoulShards)
-		KittyThisResourceDecays = true
-		KittyComboSound(SoulShards)
-	end
-end
-
-function KittyOnArcaneChargesChange()
-	local ArcaneCharges = UnitPower("player", Enum.PowerType.ArcaneCharges)
-	if ArcaneCharges ~= KittyLastSoundPlayed then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.ArcaneCharges)
-		KittyThisResourceDecays = true
-		KittyComboSound(ArcaneCharges)
-	end
-end
-
-function KittyOnMaelstromChange()
-	local Maelstrom = UnitPower("player", Enum.PowerType.Maelstrom)
-	if issecretvalue and issecretvalue(Maelstrom) then return end
-
-	if GetSpecialization and GetSpecialization() == 1 then
-		-- Elemental
-		if Maelstrom >= 60 then -- Earth Shock and Earthquake available
-			Maelstrom = 5
-		elseif Maelstrom >= 50 then
-			Maelstrom = 4
-		elseif Maelstrom >= 40 then
-			Maelstrom = 3
-		elseif Maelstrom >= 30 then
-			Maelstrom = 2
-		elseif Maelstrom >= 20 then
-			Maelstrom = 1
-		else
-			Maelstrom = 0
-		end
-	end
-
-	if (Maelstrom ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = 5
-		KittyThisResourceDecays = true
-		KittyComboSound(Maelstrom)
-	end
-end
-
-function KittyOnInsanityChange()
-	-- If the player is in Voidform, only play tones for when Insanity reaches 0.  Otherwise, it's spammy and annoying.
-	local Insanity = UnitPower("player", Enum.PowerType.Insanity)
-	if issecretvalue and issecretvalue(Insanity) then return end
-	if Insanity > 0 and KittyAuraStacks("player", "PLAYER HELPFUL", 194249) ~= nil then return end
-
-	if Insanity >= 100 then
-		Insanity = 5
-	elseif Insanity >= 70 then -- 70 is the trigger for Legacy of the Void
-		Insanity = 4
-	elseif Insanity >= 50 then
-		Insanity = 3
-	elseif Insanity >= 30 then
-		Insanity = 2
-	elseif Insanity >= 7 then
-		Insanity = 1
-	else
-		Insanity = 0
-	end
-
-	if (Insanity ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = 5
-		KittyThisResourceDecays = true
-		KittyComboSound(Insanity)
-	end
-end
-
-function KittyOnAstralPowerChange()
-	local AstralPower = UnitPower("player", Enum.PowerType.AstralPower)
-	if issecretvalue and issecretvalue(AstralPower) then return end
-
-	-- Druids do not need Astral Power change sounds unless in Balance spec. Astral power updates started firing in 11.0 for non-balance specs when using the Elune's Chosen hero class or the Convoke the Spirits talent.
-	-- Also, ignore astral power changes when in cat form in any spec, since we can only track one resource at a time.
-	local _, Class = UnitClass("player")
-	if Class ~= "DRUID" or not GetSpecialization or GetSpecialization() ~= 1 or GetShapeshiftFormID() == 1 then return end
-
-	-- Get the relevant talent and Eclipse states.
-	local _, _, _, SoulOfTheForestSelected = GetTalentInfo(5, 1, 1) -- (surprisingly, this still works in 10.0 where it's no longer in that position)
-	local SolarActive = KittyAuraStacks("player", "PLAYER HELPFUL", 48517) ~= nil
-	local LunarActive = KittyAuraStacks("player", "PLAYER HELPFUL", 48518) ~= nil
-
-	-- Set APGainOffset based on talents and auras, from highest to lowest possible. Considered getting this based on active cast, but didn't want the value jumping around.
-	local APGainOffset
-	if (SolarActive == true and SoulOfTheForestSelected == true) then
-		APGainOffset = 9
-	elseif LunarActive == true then
-		APGainOffset = 8
-	elseif (SolarActive == true and SoulOfTheForestSelected == false) then
-		APGainOffset = 6
-	else
-		APGainOffset = 0 -- We shouldn't see this, but if we can't work out the offset, just use the whole value
-	end
-
-	-- Play a tone before hitting each multiple of 30AP (Starsurge), and when our next cast will cap us
-	if AstralPower >= 100 - APGainOffset then
-		AstralPower = 5
-	elseif AstralPower >= 90 - APGainOffset then
-		AstralPower = 4
-	elseif AstralPower >= 60 - APGainOffset then
-		AstralPower = 3
-	--[[ elseif AstralPower >= 50 - APGainOffset then
-		AstralPower = 2 ]]-- Uncomment for a tone when Starfall (50AP) is up.
-	elseif AstralPower >= 30 - APGainOffset then
-		AstralPower = 1
-	else
-		AstralPower = 0
-	end
-
-	if (AstralPower ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = 5
-		KittyThisResourceDecays = true
-		KittyComboSound(AstralPower)
-	end
-end
-
-function KittyOnComboPointsChange(Unit)
-	-- Ignore combo point changes for druids not in cat form, such as when combo points decay after leaving cat form, or when the Convoke the Spirits uses cat form abilities in other forms.
-	local _, Class = UnitClass("player")
-	if Class == "DRUID" and GetShapeshiftFormID() ~= 1 then return end
-
-	local ComboPoints = UnitPower(Unit, Enum.PowerType.ComboPoints)
-	if KittyDebug then VgerCore.Message("KITTYONCOMBOPOINTSCHANGE with Previous: " .. KittyLastComboPoints .. ", now: " .. ComboPoints .. ", last sound: " .. KittyLastSoundPlayed) end
-	if (ComboPoints ~= KittyLastComboPoints) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax(Unit, Enum.PowerType.ComboPoints)
-		VgerCore.Assert(KittyCurrentMaxStacks ~= nil and KittyCurrentMaxStacks > 0, "Hear Kitty: UnitPowerMax for combo points failed")
-		KittyThisResourceDecays = true
-		if KittyCurrentMaxStacks == 10 then
-			 -- Rogue talent Anticipation allows up to 5 (was 3 before 7.1.5) spare combo points but only 5 at a time; Secret/Deeper Strategem allows 6 full combo points.
-			KittyCurrentMaxStacks = 5
-			if KittyLastComboPoints > 5 and ComboPoints == KittyLastComboPoints - 5 then
-				-- They previously had some Anticipation charges stored up, and they just got converted to combo points.  Play the zero sound.
-				if KittyDebug then VgerCore.Message("Combo points just converted to Anticipation charges") end
-				 -- Override these so we'll start from 0 and then play up to the current total
-				KittyThisResourceDecays = false
-				KittyLastSoundPlayed = 10
-			end
-		end
-		KittyLastComboPoints = ComboPoints
-		KittyComboSound(ComboPoints)
-	end
-end
-
-function KittyOnEssenceChange()
-	local Essence = UnitPower("player", Enum.PowerType.Essence)
-	if Essence > 0 and Essence ~= KittyLastSoundPlayed then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.Essence)
-		KittyThisResourceDecays = true
-		KittyComboSound(Essence)
-	end
 end
 
 -- Handles timer updates.  Called once per video frame.
@@ -809,7 +450,7 @@ end
 function KittyPlayOneSound(ComboPoints, EvenIfOff)
 	VgerCore.Assert(KittyCurrentMaxStacks, "KittyCurrentMaxStacks should be set.")
 
-	if (not EvenIfOff) and (KittyIsInArenaPreparation or not KittyOptions.Enabled) then return end
+	if (not EvenIfOff) and not KittyOptions.Enabled then return end
 
 	-- Look in the current sound pack for the appropriate sound to play. If it's not present, see if it's something
 	-- we can guess a decent sound for. If THAT'S not present, just use the sound from the default sound pack.
@@ -882,29 +523,6 @@ function KittyUsage()
 	VgerCore.Message(" ")
 	VgerCore.MultilineMessage(KittyLocal.Usage, VgerCore.Color.Blue)
 	VgerCore.Message(" ")
-end
-
--- Based on a unit, spell ID, and filters, return stack information for a specific spell.
--- Parameters:
---    Unit: The unit to check, such as "player".
---    Filters: Filters to specify which types of auras to look at, such as "PLAYER HELPFUL".  (See C_UnitAuras.GetAuraDataByIndex documentation for specifics.)
---    SpellID: The spell ID to look for, such as 123456.
--- Returns:
---    Stacks: The stack information, which could be:
---        nil: The buff isn't present.
---        0: The buff is present, but doesn't stack.
---        1+: The buff is present, and has this many stacks. 
-function KittyAuraStacks(Unit, Filters, SpellID)
-	-- Starting in Midnight and Forever, we no longer have access to buff information during combat.
-	if VgerCore.SecretRestrictions then return nil end
-
-	local i
-	for i = 1, BUFF_MAX_DISPLAY do
-		local AuraData = C_UnitAuras.GetAuraDataByIndex(Unit, i, Filters)
-		if not AuraData then break end -- We ran out of buffs
-		if AuraData.spellId == SpellID then return AuraData.applications end
-		--VgerCore.Message(Unit .. " #" .. i .. ": " .. AuraData.name .. " " .. tostring(AuraData.spellId) .. " x " .. tostring(AuraData.applications))
-	end
 end
 
 ------------------------------------------------------------
