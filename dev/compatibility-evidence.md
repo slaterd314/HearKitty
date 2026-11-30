@@ -13,3 +13,7 @@ The active US product rows in the installed Blizzard `.build.info` were checked 
 | Mists of Pandaria Classic | `wow_classic` | `_classic_` | `5.5.4.71089` | `50504` | Pending |
 
 For each in-client result, record the version, build, build date, interface, project ID and matching constant, region, and text locale. Recheck Retail against the build used for release.
+
+## Development trace
+
+Install the [HearKittyProbe](HearKittyProbe/HearKittyProbe.toc) folder into a test client's AddOns directory. Run `/hearkittyprobe` to start or stop tracing. The probe prints client identity, readable combo point counts, and fixed labels for restricted or unavailable results. Its target generation increases on `PLAYER_TARGET_CHANGED`, and its sequence numbers show event ordering without unit names or IDs. This probe is a separate development addon and must stay outside the runtime package.
