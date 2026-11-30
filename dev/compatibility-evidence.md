@@ -17,3 +17,15 @@ For each in-client result, record the version, build, build date, interface, pro
 ## Development trace
 
 Install the [HearKittyProbe](HearKittyProbe/HearKittyProbe.toc) folder into a test client's AddOns directory. Run `/hearkittyprobe` to start or stop tracing. The probe prints client identity, readable combo point counts, and fixed labels for restricted or unavailable results. Its target generation increases on `PLAYER_TARGET_CHANGED`, and its sequence numbers show event ordering without unit names or IDs. This probe is a separate development addon and must stay outside the runtime package.
+
+## Combo point source evidence
+
+| Client | Candidate count and cap | Candidate events | In-game evidence |
+| --- | --- | --- | --- |
+| Retail | Player-bound `UnitPower` and `UnitPowerMax` with the combo enum | `UNIT_POWER_UPDATE`, `UNIT_MAXPOWER` | Pending |
+| Forever | Target-bound `GetComboPoints` and `UnitPowerMax` with the combo enum, subject to readability | Trace both target events and both power update events | Pending |
+| Era, Anniversary, Mists | Target-bound `GetComboPoints`; cap from `UnitPowerMax` with the combo enum | Blizzard's frame listens for `PLAYER_TARGET_CHANGED`, `COMBO_TARGET_CHANGED`, `UNIT_POWER_FREQUENT`, and `UNIT_MAXPOWER` | Pending on all three |
+
+The Classic rows are based on Blizzard's frame implementations. The Forever API lists the target-based reader and marks the result as potentially secret. The exact event order and addon-visible values remain to be measured on each build. [Era UI](https://raw.githubusercontent.com/Gethe/wow-ui-source/classic_era/Interface/AddOns/Blizzard_UnitFrame/Classic/ComboFrame.lua#L6) · [Anniversary UI](https://raw.githubusercontent.com/Gethe/wow-ui-source/classic_anniversary/Interface/AddOns/Blizzard_UnitFrame/Classic/ComboFrame.lua#L7) · [Mists UI](https://raw.githubusercontent.com/Gethe/wow-ui-source/classic/Interface/AddOns/Blizzard_UnitFrame/Classic/ComboFrame.lua#L6) · [Forever Unit API](https://raw.githubusercontent.com/Gethe/wow-ui-source/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/UnitDocumentation.lua#L86)
+
+For each target, start the probe on a Rogue and a cat-form Druid. Use a world transition to observe seeding, then generate, spend, swap between targets with different counts, clear the target, and leave and reenter cat form. Repeat representative cases outdoors, in an instance, and in available PvP. Record event order and separately record count and cap readability. The fallback when no target exists must report unavailable, while spending to zero on a valid target must report zero.

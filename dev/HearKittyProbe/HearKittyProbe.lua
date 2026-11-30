@@ -3,8 +3,9 @@ local enabled = false
 local sequence = 0
 local targetGeneration = 0
 local events = {
-	"PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UPDATE_SHAPESHIFT_FORM",
-	"PLAYER_SPECIALIZATION_CHANGED", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER",
+	"PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "COMBO_TARGET_CHANGED",
+	"UPDATE_SHAPESHIFT_FORM", "PLAYER_SPECIALIZATION_CHANGED", "UNIT_POWER_UPDATE",
+	"UNIT_POWER_FREQUENT", "UNIT_MAXPOWER",
 	"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 }
 
@@ -55,7 +56,7 @@ local function trace(event)
 end
 
 frame:SetScript("OnEvent", function(_, event, unit, token)
-	if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then
+	if event == "UNIT_POWER_UPDATE" or event == "UNIT_POWER_FREQUENT" or event == "UNIT_MAXPOWER" then
 		if isSecret(unit) or isSecret(token) or unit ~= "player" or token ~= "COMBO_POINTS" then return end
 	elseif event == "PLAYER_SPECIALIZATION_CHANGED" then
 		if isSecret(unit) or unit ~= "player" then return end
