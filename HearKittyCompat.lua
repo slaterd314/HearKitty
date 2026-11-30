@@ -45,6 +45,7 @@ function Compat.RegisterEvent(Frame, Event)
 		local flavor = Compat.Flavor
 		valid = commonEvents[Event] or (flavor ~= "retail" and classicTargetEvents[Event])
 			or ((flavor == "retail" or flavor == "mists") and Event == "PLAYER_SPECIALIZATION_CHANGED")
+			or ((flavor == "retail" or flavor == "forever") and Event == "PVP_MATCH_STATE_CHANGED")
 	end
 	if not valid then return false end
 	Frame:RegisterEvent(Event)
@@ -165,4 +166,17 @@ end
 function Compat.ReadTracker(Tracker)
 	if Tracker.TargetBound then return Compat.ReadTargetComboPoints() end
 	return Compat.ReadPower(Tracker.Power)
+end
+
+function Compat.HasPreparationSignal()
+	local States = Enum and Enum.PvPMatchState
+	return C_PvP and C_PvP.GetActiveMatchState and States and States.StartUp ~= nil
+end
+
+function Compat.IsPreparingForPvp()
+	if not Compat.HasPreparationSignal() then return false end
+	local State = C_PvP.GetActiveMatchState()
+	if not Compat.IsReadable(State) or type(State) ~= "number" then return false end
+	local States = Enum.PvPMatchState
+	return State == States.Waiting or State == States.StartUp
 end
