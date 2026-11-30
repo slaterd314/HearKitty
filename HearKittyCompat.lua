@@ -55,3 +55,54 @@ function Compat.PowerType(Name)
 	local PowerType = PowerTypes and PowerTypes[Name]
 	if type(PowerType) == "number" then return PowerType end
 end
+
+function Compat.IsReadable(Value)
+	if issecretvalue then return not issecretvalue(Value) end
+	local HasSecretRestrictions = C_Secrets and C_Secrets.HasSecretRestrictions
+	if HasSecretRestrictions then return not HasSecretRestrictions() end
+	return Compat.Flavor ~= "retail" and Compat.Flavor ~= "forever"
+end
+
+local function readSample(PowerType, ReadCount)
+	if not PowerType or not UnitPowerMax or not ReadCount then return nil, nil, "unsupported" end
+	local ShouldPowerBeSecret = C_Secrets and C_Secrets.ShouldUnitPowerBeSecret
+	local ShouldMaxBeSecret = C_Secrets and C_Secrets.ShouldUnitPowerMaxBeSecret
+	if (ShouldPowerBeSecret and ShouldPowerBeSecret("player", PowerType))
+		or (ShouldMaxBeSecret and ShouldMaxBeSecret("player", PowerType)) then
+		return nil, nil, "restricted"
+	end
+
+	local Count, Reason = ReadCount(PowerType)
+	if not Compat.IsReadable(Count) then return nil, nil, "restricted" end
+	if Reason then return nil, nil, Reason end
+	local Cap = UnitPowerMax("player", PowerType)
+	if not Compat.IsReadable(Cap) then return nil, nil, "restricted" end
+	if type(Cap) ~= "number" or Cap <= 0 or Cap >= math.huge or Cap % 1 ~= 0
+		or type(Count) ~= "number" or Count < 0 or Count > Cap or Count % 1 ~= 0 then
+		return nil, nil, "invalid"
+	end
+	return Count, Cap
+end
+
+local function readPlayerPower(PowerType)
+	return UnitPower("player", PowerType)
+end
+
+function Compat.ReadPower(Name)
+	return readSample(Compat.PowerType(Name), UnitPower and readPlayerPower)
+end
+
+local function readTargetComboPoints()
+	local Exists = UnitExists("target")
+	if not Compat.IsReadable(Exists) then return nil, "restricted" end
+	if not Exists then return nil, "no-target" end
+	-- Restricted PvP target tokens can make this API unavailable before it returns a value.
+	local Success, Count = pcall(GetComboPoints, "player", "target")
+	if not Success then return nil, "unavailable" end
+	return Count
+end
+
+function Compat.ReadTargetComboPoints()
+	local ReadCount = UnitExists and GetComboPoints and readTargetComboPoints
+	return readSample(Compat.PowerType("ComboPoints"), ReadCount)
+end
