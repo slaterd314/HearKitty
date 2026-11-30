@@ -34,3 +34,7 @@ Revision 2 was initially staged in all five installed clients. Each install matc
 4. Record the archive hash with each run and distinguish unavailable content from failed behavior. Finalize support wording only for gameplay observed on the recorded build.
 
 For a preliminary reader and event trace, install the separate `dist/HearKittyProbe.zip` development addon. Its source is on `subtask/01-03-exercise-combo-mechanics`. The `/hearkittyprobe` command toggles chat output for client identity, readable resource values, and target and power event order. Keep that probe outside the runtime ZIP.
+
+## Development handoff
+
+Revision 2 is the reference build for the merged development work. Retail and Forever have live smoke coverage. Classic Era, Anniversary, and Mists remain unverified in-game under the maintainer's decision to test them later. The general smoke results do not certify the per-tracker or restricted-combat scenarios. Use the same archive hash when resuming the matrix. Public release and broader compatibility claims remain pending.
