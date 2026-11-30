@@ -22,6 +22,7 @@ end
 -- the validator, use only the events seen in the corresponding client UI source.
 local commonEvents = {
 	PLAYER_ENTERING_WORLD = true,
+	PLAYER_LEVEL_UP = true,
 	UPDATE_SHAPESHIFT_FORM = true,
 	UNIT_POWER_UPDATE = true,
 	UNIT_MAXPOWER = true,
@@ -152,6 +153,7 @@ function Compat.SelectTracker()
 		Tracker = Trackers and Trackers[Class]
 	end
 	if not Tracker or not Compat.PowerType(Tracker.Power) then return end
+	if Tracker.TargetBound and not (C_Timer and C_Timer.After) then return end
 	if Tracker.Spec and playerSpec() ~= Tracker.Spec then return end
 	if Tracker.MinLevel then
 		local Level = UnitLevel and UnitLevel("player")

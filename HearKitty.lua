@@ -7,6 +7,7 @@
 ------------------------------------------------------------
 
 local addonName, addon = ...
+local Compat = addon.Compat
 
 HearKittyVersion = 1.1203
 
@@ -91,6 +92,70 @@ local KittyDefaultSoundPack =
 -- Hear Kitty events
 ------------------------------------------------------------
 
+local activeTracker
+local targetSamplePending
+
+local function InvalidateResource()
+	if addon.InvalidateResource then addon.InvalidateResource() end
+end
+
+function addon.ReadActiveResource()
+	if not activeTracker then return nil, nil, "unsupported" end
+	if Compat.SelectTracker() ~= activeTracker then return nil, nil, "context-changed" end
+	return Compat.ReadTracker(activeTracker)
+end
+
+local function SampleResource()
+	if not activeTracker or not addon.OnResourceSample then return end
+	local Count, Cap, Reason = addon.ReadActiveResource()
+	if KittyDebug then
+		local Sample = Reason or (Count .. "/" .. Cap)
+		VgerCore.Message(activeTracker.Token .. ": " .. Sample)
+	end
+	addon.OnResourceSample(activeTracker, Count, Cap)
+end
+
+local function ScheduleSample()
+	if not activeTracker then return end
+	if not activeTracker.TargetBound then
+		SampleResource()
+	elseif not targetSamplePending then
+		-- Process target and power notifications from the same frame together.
+		targetSamplePending = true
+		C_Timer.After(0, function()
+			targetSamplePending = false
+			if activeTracker and activeTracker.TargetBound then SampleResource() end
+		end)
+	end
+end
+
+local trackerEvents = {
+	"UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "PLAYER_TARGET_CHANGED",
+	"COMBO_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+}
+
+local function RefreshTracker(Frame, Reset)
+	local Tracker = Compat.SelectTracker()
+	if activeTracker ~= Tracker then
+		for _, Event in ipairs(trackerEvents) do Frame:UnregisterEvent(Event) end
+		activeTracker = Tracker
+		if Tracker then
+			Compat.RegisterEvent(Frame, "UNIT_POWER_UPDATE")
+			Compat.RegisterEvent(Frame, "UNIT_MAXPOWER")
+			Compat.RegisterEvent(Frame, "PLAYER_REGEN_DISABLED")
+			Compat.RegisterEvent(Frame, "PLAYER_REGEN_ENABLED")
+			if Tracker.TargetBound then
+				Compat.RegisterEvent(Frame, "UNIT_POWER_FREQUENT")
+				Compat.RegisterEvent(Frame, "PLAYER_TARGET_CHANGED")
+				Compat.RegisterEvent(Frame, "COMBO_TARGET_CHANGED")
+			end
+		end
+		Reset = true
+	end
+	if Reset then InvalidateResource() end
+	ScheduleSample()
+end
+
 -- Called when an event that Hear Kitty cares about is fired.
 function KittyOnEvent(self, Event, arg1, arg2)
 	if Event == "ADDON_LOADED" then
@@ -103,39 +168,24 @@ function KittyOnEvent(self, Event, arg1, arg2)
 		return
 	end
 
-	local PetHasInterestingBuffs
-	if VgerCore.IsCataclysm then
-		local _, Class = UnitClass("player")
-		if Class == "DEATHKNIGHT" then PetHasInterestingBuffs = true end
-	end
-
-	if Event == "UNIT_POWER_UPDATE" and (arg1 == "player") and arg2 == "COMBO_POINTS" then
-		KittyOnComboPointsChange(arg1)
-	elseif Event == "UNIT_POWER_UPDATE" and arg1 == "player" then
-		if arg2 == "MANA" then
-			-- Very common case that we want to ignore
-			local ignore
-		elseif arg2 == "HOLY_POWER" then
-			KittyOnHolyPowerChange()
-		elseif arg2 == "CHI" then
-			KittyOnChiChange()
-		elseif arg2 == "MAELSTROM" then
-			KittyOnMaelstromChange()
-		elseif arg2 == "SOUL_SHARDS" then
-			KittyOnSoulShardsChange()
-		elseif arg2 == "INSANITY" then
-			KittyOnInsanityChange()
-		elseif arg2 == "LUNAR_POWER" then
-			KittyOnAstralPowerChange()
-		elseif arg2 == "ARCANE_CHARGES" then
-			KittyOnArcaneChargesChange()
-		elseif arg2 == "ESSENCE" then
-			KittyOnEssenceChange()
+	if Event == "UNIT_POWER_UPDATE" or Event == "UNIT_POWER_FREQUENT" or Event == "UNIT_MAXPOWER" then
+		if activeTracker and Compat.IsReadable(arg1) and Compat.IsReadable(arg2)
+			and arg1 == "player" and arg2 == activeTracker.Token then
+			ScheduleSample()
 		end
-	elseif Event == "UNIT_AURA" and (arg1 == "player" or (PetHasInterestingBuffs and arg1 == "pet")) then
-		KittyOnBuffsChange()
+	elseif Event == "PLAYER_ENTERING_WORLD" or Event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
+		RefreshTracker(self, true)
 	elseif Event == "PLAYER_SPECIALIZATION_CHANGED" then
-		KittyOnSpecChange()
+		if Compat.IsReadable(arg1) and arg1 == "player" then RefreshTracker(self, true) end
+	elseif Event == "UPDATE_SHAPESHIFT_FORM" or Event == "PLAYER_LEVEL_UP" then
+		RefreshTracker(self, false)
+	elseif Event == "PLAYER_TARGET_CHANGED" then
+		if activeTracker and activeTracker.TargetBound then
+			InvalidateResource()
+			ScheduleSample()
+		end
+	elseif Event == "COMBO_TARGET_CHANGED" or Event == "PLAYER_REGEN_DISABLED" or Event == "PLAYER_REGEN_ENABLED" then
+		ScheduleSample()
 	end
 end
 
@@ -163,10 +213,11 @@ function KittyInitialize()
 	end
 
 	KittyCoreFrame:UnregisterEvent("ADDON_LOADED")
-	KittyCoreFrame:RegisterEvent("UNIT_AURA")
-	KittyCoreFrame:RegisterEvent("UNIT_POWER_UPDATE")
-	if VgerCore.SpecsExist then
-		KittyCoreFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+	for _, Event in ipairs({
+		"PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "UPDATE_SHAPESHIFT_FORM",
+		"PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
+	}) do
+		Compat.RegisterEvent(KittyCoreFrame, Event)
 	end
 
 end
