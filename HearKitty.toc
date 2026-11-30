@@ -29,6 +29,7 @@ Localization.frFR.lua [AllowLoadTextLocale frFR]
 Localization.ptBR.lua [AllowLoadTextLocale ptBR]
 Localization.ruRU.lua [AllowLoadTextLocale ruRU]
 UIStrings.lua
+HearKittyCompat.lua
 HearKitty.lua
 HearKittyOptions.lua
 HearKittyOptions.xml
