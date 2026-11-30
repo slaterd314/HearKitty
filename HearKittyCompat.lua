@@ -25,6 +25,7 @@ local commonEvents = {
 	PLAYER_LEVEL_UP = true,
 	UPDATE_SHAPESHIFT_FORM = true,
 	UNIT_POWER_UPDATE = true,
+	UNIT_POWER_FREQUENT = true,
 	UNIT_MAXPOWER = true,
 	PLAYER_REGEN_DISABLED = true,
 	PLAYER_REGEN_ENABLED = true,
@@ -32,7 +33,6 @@ local commonEvents = {
 local classicTargetEvents = {
 	COMBO_TARGET_CHANGED = true,
 	PLAYER_TARGET_CHANGED = true,
-	UNIT_POWER_FREQUENT = true,
 }
 
 function Compat.RegisterEvent(Frame, Event)
