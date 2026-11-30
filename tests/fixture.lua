@@ -122,7 +122,10 @@ return function(Flavor, Options, SettingsMode)
 				assert(not World.InvalidEvents[Event], "registered an invalid event")
 				World.Events[Event] = (World.Events[Event] or 0) + 1
 			end,
-			UnregisterEvent = function(_, Event) World.Events[Event] = nil end,
+			UnregisterEvent = function(_, Event)
+				assert(not World.InvalidEvents[Event], "unregistered an invalid event")
+				World.Events[Event] = nil
+			end,
 			SetScript = function(_, Event, Callback) World.Scripts[Event] = Callback end,
 		}
 	end
