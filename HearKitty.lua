@@ -15,16 +15,12 @@ HearKittyVersion = 1.1203
 local KittyVgerCoreVersionRequired = 1.21
 
 -- Timer
-local KittyLoadTime = GetTime()
 local KittyTimerCountdown = 0
 
 -- Other
-local KittyThisResourceDecays = false -- Does this resource decay over time?  (For example, Holy Power.  Not counting expiring buffs.)
-local KittyLastSoundPlayed = 0
 local KittyQueueActive = false
 local KittySoundOnTimer = nil
 local KittyRequeuesOnTimer = 0
-local KittyIsFirstBuffChange = true
 
 -- Sound packs (the default sound pack is actually registered later in the file)
 local KittySoundPacks = { }
@@ -123,6 +119,23 @@ function addon.OnResourceSample(Tracker, Count, Cap)
 	gameplay.Count = Count
 	if KittyOptions.Enabled and addon.OnResourceTransition then
 		addon.OnResourceTransition(Tracker, Previous, Count, Cap, gameplay.Generation)
+	end
+end
+
+function addon.OnResourceTransition(Tracker, Previous, Count, Cap, Generation)
+	if not addon.PlayGameplayTones then return end
+	if Count < Previous then KittyStopTimer() end
+
+	if KittyOptions.OnlyPlay5 then
+		if Count == 0 or Count == Cap then addon.PlayGameplayTones(Count, Count, Cap, Generation) end
+	elseif not KittyOptions.DoubleCrits then
+		addon.PlayGameplayTones(Count, Count, Cap, Generation)
+	elseif Count > Previous then
+		addon.PlayGameplayTones(Previous + 1, Count, Cap, Generation, KittyGetSoundDelay())
+	elseif not Tracker.Decays then
+		addon.PlayGameplayTones(0, Count, Cap, Generation, KittyGetSoundDelay(true))
+	elseif Count == 0 or Previous - Count ~= 1 or InCombatLockdown() then
+		addon.PlayGameplayTones(Count, Count, Cap, Generation)
 	end
 end
 
@@ -366,79 +379,6 @@ end
 function KittyEnableOnlyPlay5(OnlyPlay5)
 	VgerCore.Assert(OnlyPlay5 == true or OnlyPlay5 == false, "New value should be true or false.")
 	SetOption("OnlyPlay5", OnlyPlay5)
-end
-
--- Plays the appropriate sound effect for when the number of combo points changes.
--- This method does not check if sounds are currently enabled.
-function KittyComboSound(ComboPoints)
-	if KittyDebug then VgerCore.Message("KITTYCOMBOSOUND(" .. ComboPoints .. ") out of " .. KittyCurrentMaxStacks .. " and last sound " .. KittyLastSoundPlayed) end
-	if ComboPoints < 0 then ComboPoints = 0 elseif ComboPoints > KittyCurrentMaxStacks then ComboPoints = KittyCurrentMaxStacks end
-	-- Don't replay the same sound we played last.
-	if ComboPoints == KittyLastSoundPlayed then
-		if KittyDebug then VgerCore.Message("Bailing out because we just played sound #" .. ComboPoints) end
-		return
-	end
-
-	-- Ignore the very first buff event that happens within 30 seconds, so we don't play a bunch of sounds right when logging in if you happen to have a bunch of Lightning
-	-- Shield stacks saved up, for example.
-	if KittyIsFirstBuffChange then
-		KittyIsFirstBuffChange = nil
-		if GetTime() < (KittyLoadTime + 30) then
-			KittyLastSoundPlayed = ComboPoints
-			if KittyDebug then VgerCore.Message("Bailing out because we just started") end
-			return
-		end
-	end
-
-	-- If they have the double crits option disabled, this is all very easy.  Never queue.
-	-- (Enabling "only play 5" forces double crits off.)
-	if KittyOptions.DoubleCrits == false or KittyOptions.OnlyPlay5 then
-		if (not KittyOptions.OnlyPlay5) or ComboPoints == 0 or ComboPoints == KittyCurrentMaxStacks then
-			KittyPlayOneSound(ComboPoints)
-		end
-		KittyLastSoundPlayed = ComboPoints
-		if KittyDebug then VgerCore.Message("Bailing out due to options") end
-		return
-	end
-
-	-- What we do next depends on whether we've increased or decreased combo points.
-	if ComboPoints < KittyLastSoundPlayed then
-		-- If the number of combo points has decreased, then they must have spent some.  Play the zero
-		-- sound effect.  Then, if they have more than zero, they must have also gained some, so queue
-		-- additional sounds.
-		KittyStopTimer()
-		if KittyThisResourceDecays then
-			-- Special case for Holy Power and Chi (resources that decay over time)
-			if ComboPoints > 0 and KittyLastSoundPlayed - ComboPoints == 1 and not InCombatLockdown() then
-				-- They lost one of the resource since last time and aren't in combat, so the resource probably just decayed.
-				-- Don't play a sound.
-
-				-- REVIEW: This still isn't perfect for combo points; it's possible to, for example, have 4 combo points, then
-				-- deselect your target, and then have 2 by the time a new target is selected.  UNIT_COMBO_POINTS doesn't
-				-- fire between the 4 and 2, so it appears that the combo points were spent and 2 more were generated.
-				-- Maybe I need to save the unit ID of the target to catch that case.  Needs more investigation.  (As of 6.0)
-				if KittyDebug then VgerCore.Message("Staying quiet because points decayed to " .. ComboPoints) end
-			else
-				-- They lost more than one of the resource since last time, OR they are now completely
-				-- out of their resource, so play the sound.
-				if KittyDebug then VgerCore.Message("Playing single sound " .. ComboPoints) end
-				KittyPlayOneSound(ComboPoints)
-			end
-		else
-			if KittyDebug then VgerCore.Message("Playing a range from 0 to " .. ComboPoints) end
-			KittyPlaySoundRange(0, ComboPoints, KittyGetSoundDelay(true))
-		end
-	elseif ComboPoints > KittyLastSoundPlayed then
-		-- If the number of combo points increased, play the new range of sounds.  If one's already queued,
-		-- we'll just queue more instead of playing anything immediately.
-		if KittyDebug then VgerCore.Message("Playing a range from " .. (KittyLastSoundPlayed + 1) .. " to " .. ComboPoints) end
-		KittyPlaySoundRange(KittyLastSoundPlayed + 1, ComboPoints)
-	else
-		if KittyDebug then VgerCore.Message("Didn't play anything because new combo points were last sound played") end
-	end
-
-	-- Remember the last number played from this function so we can play the correct sounds next time.
-	KittyLastSoundPlayed = ComboPoints
 end
 
 -- Plays a range of sounds, queueing as necessary.  Optionally specifies the duration for the first sound queue;
