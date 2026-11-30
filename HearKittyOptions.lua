@@ -122,12 +122,10 @@ function KittyUIFrame_EnableSoundsCheck_OnClick()
 	end
 	-- Play a sound to illustrate the effects of this option.
 	if KittyOptions.Enabled then
-		KittyStopTimer()
-		KittyCurrentMaxStacks = 5
 		if KittyOptions.OnlyPlay5 then
-			KittyPlayOneSound(5, true)
+			addon.PlayPreview(5, 5, 5)
 		else
-			KittyPlayOneSound(0, true)
+			addon.PlayPreview(0, 0, 5)
 		end
 	end
 end
@@ -148,9 +146,7 @@ function KittyUIFrame_SoundPackDropDown_ItemClicked(self)
 	UIDropDownMenu_SetSelectedValue(KittyUIFrame_SoundPackDropDown, self.value)
 	KittyUIFrame_SoundPackCreditsLabel:SetText(KittyGetSelectedSoundPackCredits())
 	-- Play sounds to help them pick the right one.
-	KittyStopTimer()
-	KittyCurrentMaxStacks = 5
-	KittyPlaySoundRange(1, 5)
+	addon.PlayPreview(1, 5, 5)
 end
 
 function KittyUIFrame_UseEffectsChannelCheck_OnClick()
@@ -161,12 +157,10 @@ function KittyUIFrame_UseEffectsChannelCheck_OnClick()
 	end
 	-- Play a sound to illustrate the effects of this option.
 	if KittyOptions.Enabled then
-		KittyStopTimer()
-		KittyCurrentMaxStacks = 5
 		if KittyOptions.OnlyPlay5 then
-			KittyPlayOneSound(5)
+			addon.PlayPreview(5, 5, 5)
 		else
-			KittyPlayOneSound(0)
+			addon.PlayPreview(0, 0, 5)
 		end
 	end
 end
@@ -175,12 +169,10 @@ function KittyUIFrame_DoubleCritsCheck_OnClick()
 	KittyEnableDoubleCrits(KittyUIFrame_DoubleCritsCheck:GetChecked())
 	-- Play a sound to illustrate the effects of this option.
 	if KittyOptions.Enabled then
-		KittyStopTimer()
-		KittyCurrentMaxStacks = 5
 		if KittyOptions.DoubleCrits then
-			KittyPlaySoundRange(1, 2)
+			addon.PlayPreview(1, 2, 5)
 		else
-			KittyPlayOneSound(2)
+			addon.PlayPreview(2, 2, 5)
 		end
 	end
 end
@@ -194,12 +186,10 @@ function KittyUIFrame_OnlyPlay5Check_OnClick()
 	end
 	-- Play a sound to illustrate the effects of this option.
 	if KittyOptions.Enabled then
-		KittyStopTimer()
-		KittyCurrentMaxStacks = 5
 		if KittyOptions.OnlyPlay5 then
-			KittyPlayOneSound(5)
+			addon.PlayPreview(5, 5, 5)
 		else
-			KittyPlaySoundRange(1, 5)
+			addon.PlayPreview(1, 5, 5)
 		end
 	end
 end
