@@ -6,6 +6,8 @@
 -- Main non-UI code
 ------------------------------------------------------------
 
+local addonName, addon = ...
+
 HearKittyVersion = 1.1203
 
 -- Hear Kitty requires this version of VgerCore:
@@ -82,6 +84,12 @@ local KittyDefaultSoundPack =
 
 -- Called when an event that Hear Kitty cares about is fired.
 function KittyOnEvent(self, Event, arg1, arg2)
+	if Event == "ADDON_LOADED" then
+		if arg1 == addonName then KittyInitialize() end
+		return
+	end
+	if not addon.initialized then return end
+
 	local PetHasInterestingBuffs
 	if VgerCore.IsCataclysm then
 		local _, Class = UnitClass("player")
@@ -115,13 +123,12 @@ function KittyOnEvent(self, Event, arg1, arg2)
 		KittyOnBuffsChange()
 	elseif Event == "PLAYER_SPECIALIZATION_CHANGED" then
 		KittyOnSpecChange()
-	elseif Event == "VARIABLES_LOADED" then
-		KittyInitialize()
 	end
 end
 
 -- Initializes Hear Kitty after all saved variables have been loaded.
 function KittyInitialize()
+	if addon.initialized then return end
 
 	-- Check the current version of VgerCore.
 	if (not VgerCore) or (not VgerCore.Version) or (VgerCore.Version < KittyVgerCoreVersionRequired) then
@@ -136,6 +143,15 @@ function KittyInitialize()
 	-- If they don't have any options set yet (no saved variable), reset them.  If they upgraded
 	-- from a previous version and are missing one or more options, fill them in with defaults.
 	KittyFillMissingOptions()
+	addon.initialized = true
+	if addon.InitializeSettings then addon.InitializeSettings() end
+
+	KittyCoreFrame:UnregisterEvent("ADDON_LOADED")
+	KittyCoreFrame:RegisterEvent("UNIT_AURA")
+	KittyCoreFrame:RegisterEvent("UNIT_POWER_UPDATE")
+	if VgerCore.SpecsExist then
+		KittyCoreFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+	end
 
 end
 
@@ -891,12 +907,7 @@ end
 
 KittyCoreFrame:SetScript("OnEvent", KittyOnEvent)
 
-KittyCoreFrame:RegisterEvent("VARIABLES_LOADED")
-KittyCoreFrame:RegisterEvent("UNIT_AURA")
-KittyCoreFrame:RegisterEvent("UNIT_POWER_UPDATE")
-if VgerCore.SpecsExist then
-	KittyCoreFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-end
+KittyCoreFrame:RegisterEvent("ADDON_LOADED")
 
 -- Register the default sound pack
 KittyRegisterSoundPack(KittyDefaultSoundPackInternalName, KittyDefaultSoundPack)

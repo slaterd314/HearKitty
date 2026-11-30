@@ -3,6 +3,7 @@
 
 ------------------------------------------------------------
 
+local _, addon = ...
 local KittyUICancelOptions = nil
 
 ------------------------------------------------------------
@@ -39,6 +40,7 @@ function KittyUI_Show()
 end
 
 function KittyUI_OnShow()
+	if not addon.initialized then return end
 	-- When the Hear Kitty Interface Options window is shown, update the state of controls based on current Hear Kitty options.
 	KittyUIFrame_EnableSoundsCheck:SetChecked(KittyOptions.Enabled)
 	UIDropDownMenu_SetWidth(KittyUIFrame_SoundPackDropDown, 140)
