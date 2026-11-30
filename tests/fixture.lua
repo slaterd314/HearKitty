@@ -72,10 +72,12 @@ return function(Flavor, Options, SettingsMode)
 	G.UnitPower = function(Unit, Power)
 		assert(Unit == "player" and type(Power) == "number", "missing explicit power type")
 		World.Reads = World.Reads + 1
+		World.LastCountPower = Power
 		return World.Count
 	end
 	G.UnitPowerMax = function(Unit, Power)
 		assert(Unit == "player" and type(Power) == "number", "missing explicit power type")
+		World.LastCapPower = Power
 		return World.Cap
 	end
 	G.GetComboPoints = function(Unit, Target)
