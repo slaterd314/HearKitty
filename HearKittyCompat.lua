@@ -106,3 +106,61 @@ function Compat.ReadTargetComboPoints()
 	local ReadCount = UnitExists and GetComboPoints and readTargetComboPoints
 	return readSample(Compat.PowerType("ComboPoints"), ReadCount)
 end
+
+local comboPoints = { Power = "ComboPoints", Token = "COMBO_POINTS", Decays = true }
+local targetComboPoints = {
+	Power = "ComboPoints", Token = "COMBO_POINTS", Decays = true, TargetBound = true,
+}
+local holyPower = { Power = "HolyPower", Token = "HOLY_POWER", Decays = true, MinLevel = 2 }
+local chi = { Power = "Chi", Token = "CHI", Decays = true, MinLevel = 3 }
+local soulShards = { Power = "SoulShards", Token = "SOUL_SHARDS", Decays = true }
+local retailTrackers = {
+	PALADIN = holyPower,
+	MONK = { Power = "Chi", Token = "CHI", Decays = true, MinLevel = 3, Spec = 269 },
+	WARLOCK = soulShards,
+	MAGE = { Power = "ArcaneCharges", Token = "ARCANE_CHARGES", Decays = true, Spec = 62 },
+	EVOKER = { Power = "Essence", Token = "ESSENCE", Decays = true, SuppressZero = true },
+}
+local mistsTrackers = { PALADIN = holyPower, MONK = chi, WARLOCK = soulShards }
+
+local function playerSpec()
+	local API = C_SpecializationInfo
+	local GetSpec = API and API.GetSpecialization or GetSpecialization
+	local GetSpecInfo = API and API.GetSpecializationInfo or GetSpecializationInfo
+	if not GetSpec or not GetSpecInfo then return end
+	local Index = GetSpec()
+	if not Compat.IsReadable(Index) or type(Index) ~= "number" or Index < 1 then return end
+	local ID = GetSpecInfo(Index)
+	if Compat.IsReadable(ID) and type(ID) == "number" then return ID end
+end
+
+function Compat.SelectTracker()
+	local flavor = Compat.Flavor
+	if not flavor or not UnitClass then return end
+	local _, Class = UnitClass("player")
+	if not Compat.IsReadable(Class) or type(Class) ~= "string" then return end
+	if Class == "DRUID" then
+		local Form = GetShapeshiftFormID and GetShapeshiftFormID()
+		if not Compat.IsReadable(Form) or Form ~= (CAT_FORM or 1) then return end
+	end
+
+	local Tracker
+	if Class == "ROGUE" or Class == "DRUID" then
+		Tracker = flavor == "retail" and comboPoints or targetComboPoints
+	else
+		local Trackers = flavor == "retail" and retailTrackers or flavor == "mists" and mistsTrackers
+		Tracker = Trackers and Trackers[Class]
+	end
+	if not Tracker or not Compat.PowerType(Tracker.Power) then return end
+	if Tracker.Spec and playerSpec() ~= Tracker.Spec then return end
+	if Tracker.MinLevel then
+		local Level = UnitLevel and UnitLevel("player")
+		if not Compat.IsReadable(Level) or type(Level) ~= "number" or Level < Tracker.MinLevel then return end
+	end
+	return Tracker
+end
+
+function Compat.ReadTracker(Tracker)
+	if Tracker.TargetBound then return Compat.ReadTargetComboPoints() end
+	return Compat.ReadPower(Tracker.Power)
+end
