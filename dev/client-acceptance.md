@@ -2,11 +2,12 @@
 
 ## Candidate and checks
 
-- Candidate implementation revision `5986f52`.
-- Local archive `dist/HearKitty-candidate.zip`, built with `python dev/package.py dist/HearKitty-candidate.zip`.
-- SHA-256 `15a8bea88ec2e860312505b69bafe2627bbe412195b4351fc8427d8c7534ba4d`.
+- Candidate implementation revision `f25db09`.
+- Local archive `dist/HearKitty-candidate-r2.zip`, built with `python dev/package.py dist/HearKitty-candidate-r2.zip`.
+- SHA-256 `1ae5cf632991071922d9a2e878979875d3f34e6877b0ad468bd9d8724eaf5a2c`.
 - Archive inspection passed for 25 runtime files, including eight Marcato tracks and two textures. The ZIP has one `HearKitty` root and excludes tests and development tooling.
-- Lua 5.1 checks passed against files extracted from this exact archive. Run `lua tests/run.lua` and `lua tests/locales.lua` with the repository fixtures. The recorded run used Lupa's Lua 5.1 interpreter. It passed 18 regression cases and verified all 11 declared locale mappings.
+- Lua 5.1 checks passed against files extracted from this exact archive. Run `lua tests/run.lua` and `lua tests/locales.lua` with the repository fixtures. The recorded run used Lupa's Lua 5.1 interpreter. It passed 19 regression cases and verified all 11 declared locale mappings.
+- Revision 2 subscribes to `UNIT_POWER_FREQUENT` for player-bound trackers as well as `UNIT_POWER_UPDATE`. The original archive remains available as `dist/HearKitty-candidate.zip` (SHA-256 `15a8bea88ec2e860312505b69bafe2627bbe412195b4351fc8427d8c7534ba4d`) for matching any results already gathered.
 
 ## Live verification
 
