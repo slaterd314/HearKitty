@@ -89,9 +89,41 @@ local KittyDefaultSoundPack =
 
 local activeTracker
 local targetSamplePending
+local gameplay = { Generation = 0 }
 
-local function InvalidateResource()
-	if addon.InvalidateResource then addon.InvalidateResource() end
+function addon.InvalidateResource()
+	gameplay.Generation = gameplay.Generation + 1
+	gameplay.Tracker = nil
+	gameplay.Count = nil
+	gameplay.Cap = nil
+	KittyStopTimer()
+end
+
+function addon.SettingsChanged()
+	KittyStopTimer()
+end
+
+function addon.OnResourceSample(Tracker, Count, Cap)
+	if Count == nil then
+		if gameplay.Tracker then addon.InvalidateResource() end
+		return
+	end
+	if gameplay.Tracker ~= Tracker or gameplay.Cap ~= Cap then
+		addon.InvalidateResource()
+		gameplay.Tracker, gameplay.Count, gameplay.Cap = Tracker, Count, Cap
+		return
+	end
+	if Count == gameplay.Count then return end
+	if Tracker.SuppressZero and Count == 0 then
+		KittyStopTimer()
+		return
+	end
+
+	local Previous = gameplay.Count
+	gameplay.Count = Count
+	if KittyOptions.Enabled and addon.OnResourceTransition then
+		addon.OnResourceTransition(Tracker, Previous, Count, Cap, gameplay.Generation)
+	end
 end
 
 function addon.ReadActiveResource()
@@ -150,7 +182,7 @@ local function RefreshTracker(Frame, Reset)
 		end
 		Reset = true
 	end
-	if Reset then InvalidateResource() end
+	if Reset then addon.InvalidateResource() end
 	ScheduleSample()
 end
 
@@ -179,7 +211,7 @@ function KittyOnEvent(self, Event, arg1, arg2)
 		RefreshTracker(self, false)
 	elseif Event == "PLAYER_TARGET_CHANGED" then
 		if activeTracker and activeTracker.TargetBound then
-			InvalidateResource()
+			addon.InvalidateResource()
 			ScheduleSample()
 		end
 	elseif Event == "COMBO_TARGET_CHANGED" or Event == "PLAYER_REGEN_DISABLED"
