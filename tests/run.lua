@@ -134,6 +134,16 @@ test("candidate combo reader scopes on all five flavors", function()
 	end
 end)
 
+test("Retail uses frequent power events and deduplicates regular updates", function()
+	local World = ready("retail")
+	assert(World.Events.UNIT_POWER_FREQUENT == 1 and World.Events.UNIT_POWER_UPDATE == 1)
+	World.Count = 1
+	World:Fire("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+	World:Power(1)
+	World:Advance(1)
+	notes(World, "1.ogg:Master")
+end)
+
 test("secrets, invalid power, and readable zero", function()
 	local World = ready("retail")
 	local Compat = World.Addon.Compat
