@@ -34,6 +34,15 @@ local KittyLastComboPoints = 0 -- not to be confused with KittyLastSoundPlayed
 local KittySoundPacks = { }
 KittyDefaultSoundPackInternalName = "Default"
 
+local defaultOptions = {
+	Enabled = true,
+	SoundPack = KittyDefaultSoundPackInternalName,
+	Channel = "Master",
+	DoubleCrits = true,
+	OnlyPlay5 = false,
+}
+local soundChannels = { Master = true, SFX = true, Music = true, Ambience = true }
+
 local KittyDefaultSoundPack =
 {
 	LocalizedName = KittyLocal.DefaultSoundPackName,
@@ -541,19 +550,20 @@ end
 
 -- Resets all Hear Kitty options.  Used to set the saved variable to a default state.
 function KittyResetOptions()
-	KittyOptions = nil
-	KittyFillMissingOptions()
+	if type(KittyOptions) ~= "table" then KittyOptions = {} end
+	for key, value in pairs(defaultOptions) do
+		KittyOptions[key] = value
+	end
 end
 
 -- Adds default values for any Hear Kitty options that are missing.  This can happen after an upgrade.
 function KittyFillMissingOptions()
-	if not KittyOptions then KittyOptions = {} end
-
-	if KittyOptions.Enabled == nil then KittyOptions.Enabled = true end
-	if KittyOptions.SoundPack == nil then KittyOptions.SoundPack = KittyDefaultSoundPackInternalName end
-	if KittyOptions.Channel == nil then KittyOptions.Channel = "Master" end
-	if KittyOptions.DoubleCrits == nil then KittyOptions.DoubleCrits = true end
-	if KittyOptions.OnlyPlay5 == nil then KittyOptions.OnlyPlay5 = false end
+	if type(KittyOptions) ~= "table" then KittyOptions = {} end
+	for key, default in pairs(defaultOptions) do
+		if type(KittyOptions[key]) ~= type(default) then KittyOptions[key] = default end
+	end
+	if KittyOptions.SoundPack == "" then KittyOptions.SoundPack = defaultOptions.SoundPack end
+	if not soundChannels[KittyOptions.Channel] then KittyOptions.Channel = defaultOptions.Channel end
 end
 
 -- Starts the timer counting down from a specified duration.
