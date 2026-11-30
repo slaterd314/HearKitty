@@ -2,6 +2,8 @@
 
 Rows describe the development candidate. Verify each row in a running client before using it as a support claim. Record the installed build separately from the build returned by the game.
 
+Retail and Forever passed a general live smoke test on revision 2. The tester did not identify the class or resource for those runs, so no individual row below inherits a pass. The tester confirmed Forever combo-point tones on revision 1, with the specific class or form unreported. All three Classic live test matrices are deferred at the maintainer's request. See [client and combo-point evidence](compatibility-evidence.md) for source-backed behavior and build notes.
+
 | Client | Class or form | Tracker key | Candidate reader | Live result |
 | --- | --- | --- | --- | --- |
 | Retail | Rogue | `COMBO_POINTS` | Player power | Pending |
@@ -13,15 +15,15 @@ Rows describe the development candidate. Verify each row in a running client bef
 | Retail | Evoker | `ESSENCE` | Player power | Pending |
 | Forever | Rogue | `COMBO_POINTS` | Target combo points | Pending |
 | Forever | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Pending |
-| Classic Era | Rogue | `COMBO_POINTS` | Target combo points | Pending |
-| Classic Era | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Pending |
-| Burning Crusade Classic Anniversary | Rogue | `COMBO_POINTS` | Target combo points | Pending |
-| Burning Crusade Classic Anniversary | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Pending |
-| Mists of Pandaria Classic | Rogue | `COMBO_POINTS` | Target combo points | Pending |
-| Mists of Pandaria Classic | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Pending |
-| Mists of Pandaria Classic | Paladin | `HOLY_POWER` | Player power | Pending |
-| Mists of Pandaria Classic | Monk | `CHI` | Player power | Pending |
-| Mists of Pandaria Classic | Warlock | `SOUL_SHARDS` | Player power | Pending |
+| Classic Era | Rogue | `COMBO_POINTS` | Target combo points | Deferred |
+| Classic Era | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Deferred |
+| Burning Crusade Classic Anniversary | Rogue | `COMBO_POINTS` | Target combo points | Deferred |
+| Burning Crusade Classic Anniversary | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Deferred |
+| Mists of Pandaria Classic | Rogue | `COMBO_POINTS` | Target combo points | Deferred |
+| Mists of Pandaria Classic | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Deferred |
+| Mists of Pandaria Classic | Paladin | `HOLY_POWER` | Player power | Deferred |
+| Mists of Pandaria Classic | Monk | `CHI` | Player power | Deferred |
+| Mists of Pandaria Classic | Warlock | `SOUL_SHARDS` | Player power | Deferred |
 
 Player power uses the corresponding explicit power enum. Target combo points use the count for the selected target. Both currently use `UnitPowerMax` with the same explicit enum for the cap. Record `UNIT_POWER_UPDATE`, `UNIT_POWER_FREQUENT`, `UNIT_MAXPOWER`, and context events when relevant.
 
