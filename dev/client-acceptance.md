@@ -11,17 +11,17 @@
 
 ## Live verification
 
-The installed builds below came from `.build.info`. Live game identity, XML loading, settings, event delivery, actual secret values and taint, and audible cues are pending on all five rows.
+The installed builds below came from `.build.info`. The Forever row includes a live smoke test on the original candidate. The broader context checks and the revised candidate checks remain open.
 
 | Client | Installed build | Package and settings | Gameplay |
 | --- | --- | --- | --- |
 | Retail | `12.1.5.70961` | Pending | Pending |
-| Forever | `1.60.1.71139` | Revision 1 installed. In-client settings pending. | Pending |
+| Forever | `1.60.1.71139` | Revision 1 initialized. Tester confirmed the Settings panel and sound preview. | Tester confirmed audible combo-point tones on revision 1. Class, event sequence, and combat-context details pending. |
 | Classic Era | `1.15.9.70576` | Pending | Pending |
 | Burning Crusade Classic Anniversary | `2.5.6.70577` | Pending | Pending |
 | Mists of Pandaria Classic | `5.5.4.71089` | Pending | Pending |
 
-On November 30, 2026, all 25 files in the original candidate ZIP matched the files under Forever's `Interface/AddOns/HearKitty` byte for byte. The running process was Forever's `Wow.exe`. This verifies which candidate was installed. Addon initialization and gameplay still require in-client evidence.
+On November 30, 2026, all 25 files in the original candidate ZIP matched the files under Forever's `Interface/AddOns/HearKitty` byte for byte. The running executable reported product version `1.60.1.71139`. At 3:04 p.m. ET, the client wrote a new per-character `KittyOptions` table with the five expected fields. The in-game tester confirmed the Settings panel, preview, and combo-point tones. These results cover the original candidate. Target changes, extended combat and secrecy cases, alternate locale, and revision 2 still need separate results.
 
 1. Install the candidate on a test client with out-of-date addons disabled. Preserve the existing addon folder and saved variables when testing an upgrade. Record all four returns of `GetBuildInfo()`, project ID, and locale. Recheck the build after any maintenance.
 2. Open `/hearkitty` and hear a preview on Master and SFX. Verify the AddOns settings entry, defaults, clean login, reload persistence, another locale, a real dependent sound pack, and coexistence with Pawn or another VgerCore consumer where available.
