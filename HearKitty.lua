@@ -179,12 +179,12 @@ local function RefreshTracker(Frame, Reset)
 		activeTracker = Tracker
 		if Tracker then
 			RegisterTrackerEvent(Frame, "UNIT_POWER_UPDATE")
+			RegisterTrackerEvent(Frame, "UNIT_POWER_FREQUENT")
 			RegisterTrackerEvent(Frame, "UNIT_MAXPOWER")
 			RegisterTrackerEvent(Frame, "PLAYER_REGEN_DISABLED")
 			RegisterTrackerEvent(Frame, "PLAYER_REGEN_ENABLED")
 			if Compat.HasPreparationSignal() then RegisterTrackerEvent(Frame, "PVP_MATCH_STATE_CHANGED") end
 			if Tracker.TargetBound then
-				RegisterTrackerEvent(Frame, "UNIT_POWER_FREQUENT")
 				RegisterTrackerEvent(Frame, "PLAYER_TARGET_CHANGED")
 				RegisterTrackerEvent(Frame, "COMBO_TARGET_CHANGED")
 			end
