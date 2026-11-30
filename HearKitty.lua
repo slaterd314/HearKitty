@@ -6,6 +6,8 @@
 -- Main non-UI code
 ------------------------------------------------------------
 
+local addonName, addon = ...
+
 HearKittyVersion = 1.1203
 
 -- Hear Kitty requires this version of VgerCore:
@@ -31,6 +33,15 @@ local KittyLastComboPoints = 0 -- not to be confused with KittyLastSoundPlayed
 -- Sound packs (the default sound pack is actually registered later in the file)
 local KittySoundPacks = { }
 KittyDefaultSoundPackInternalName = "Default"
+
+local defaultOptions = {
+	Enabled = true,
+	SoundPack = KittyDefaultSoundPackInternalName,
+	Channel = "Master",
+	DoubleCrits = true,
+	OnlyPlay5 = false,
+}
+local soundChannels = { Master = true, SFX = true, Music = true, Ambience = true }
 
 local KittyDefaultSoundPack =
 {
@@ -82,6 +93,16 @@ local KittyDefaultSoundPack =
 
 -- Called when an event that Hear Kitty cares about is fired.
 function KittyOnEvent(self, Event, arg1, arg2)
+	if Event == "ADDON_LOADED" then
+		if arg1 == addonName then KittyInitialize() end
+		return
+	end
+	if not addon.initialized then return end
+	if Event == "SETTINGS_LOADED" then
+		if addon.InitializeSettings() then self:UnregisterEvent(Event) end
+		return
+	end
+
 	local PetHasInterestingBuffs
 	if VgerCore.IsCataclysm then
 		local _, Class = UnitClass("player")
@@ -115,13 +136,12 @@ function KittyOnEvent(self, Event, arg1, arg2)
 		KittyOnBuffsChange()
 	elseif Event == "PLAYER_SPECIALIZATION_CHANGED" then
 		KittyOnSpecChange()
-	elseif Event == "VARIABLES_LOADED" then
-		KittyInitialize()
 	end
 end
 
 -- Initializes Hear Kitty after all saved variables have been loaded.
 function KittyInitialize()
+	if addon.initialized then return end
 
 	-- Check the current version of VgerCore.
 	if (not VgerCore) or (not VgerCore.Version) or (VgerCore.Version < KittyVgerCoreVersionRequired) then
@@ -136,6 +156,18 @@ function KittyInitialize()
 	-- If they don't have any options set yet (no saved variable), reset them.  If they upgraded
 	-- from a previous version and are missing one or more options, fill them in with defaults.
 	KittyFillMissingOptions()
+	addon.initialized = true
+	if addon.InitializeSettings and not addon.InitializeSettings()
+		and C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("SETTINGS_LOADED") then
+		KittyCoreFrame:RegisterEvent("SETTINGS_LOADED")
+	end
+
+	KittyCoreFrame:UnregisterEvent("ADDON_LOADED")
+	KittyCoreFrame:RegisterEvent("UNIT_AURA")
+	KittyCoreFrame:RegisterEvent("UNIT_POWER_UPDATE")
+	if VgerCore.SpecsExist then
+		KittyCoreFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+	end
 
 end
 
@@ -523,21 +555,28 @@ end
 -- Hear Kitty methods
 ------------------------------------------------------------
 
--- Resets all Hear Kitty options.  Used to set the saved variable to a default state.
+local function SetOption(Key, Value)
+	if KittyOptions[Key] == Value then return end
+	KittyOptions[Key] = Value
+	if addon.SettingsChanged then addon.SettingsChanged(Key) end
+end
+
+-- Resets Hear Kitty's known options to their defaults.
 function KittyResetOptions()
-	KittyOptions = nil
-	KittyFillMissingOptions()
+	if type(KittyOptions) ~= "table" then KittyOptions = {} end
+	for key, value in pairs(defaultOptions) do
+		SetOption(key, value)
+	end
 end
 
 -- Adds default values for any Hear Kitty options that are missing.  This can happen after an upgrade.
 function KittyFillMissingOptions()
-	if not KittyOptions then KittyOptions = {} end
-
-	if KittyOptions.Enabled == nil then KittyOptions.Enabled = true end
-	if KittyOptions.SoundPack == nil then KittyOptions.SoundPack = KittyDefaultSoundPackInternalName end
-	if KittyOptions.Channel == nil then KittyOptions.Channel = "Master" end
-	if KittyOptions.DoubleCrits == nil then KittyOptions.DoubleCrits = true end
-	if KittyOptions.OnlyPlay5 == nil then KittyOptions.OnlyPlay5 = false end
+	if type(KittyOptions) ~= "table" then KittyOptions = {} end
+	for key, default in pairs(defaultOptions) do
+		if type(KittyOptions[key]) ~= type(default) then KittyOptions[key] = default end
+	end
+	if KittyOptions.SoundPack == "" then KittyOptions.SoundPack = defaultOptions.SoundPack end
+	if not soundChannels[KittyOptions.Channel] then KittyOptions.Channel = defaultOptions.Channel end
 end
 
 -- Starts the timer counting down from a specified duration.
@@ -574,14 +613,14 @@ end
 -- Enables or disables Hear Kitty sound effects.
 function KittyEnable(Enabled)
 	VgerCore.Assert(Enabled == true or Enabled == false, "New value should be true or false.")
-	KittyOptions.Enabled = Enabled
+	SetOption("Enabled", Enabled)
 	KittyStopTimer()
 end
 
 -- Sets the channel that Hear Kitty sound effects play through.
 function KittySetSoundChannel(Channel)
-	VgerCore.Assert(Channel ~= nil, "Usage: KittySetSoundChannel(\"Channel\"), where Channel can be Master, SFX, Music, or Ambience.")
-	KittyOptions.Channel = Channel
+	if not soundChannels[Channel] then return end
+	SetOption("Channel", Channel)
 end
 
 -- Prints a message stating whether or not Hear Kitty is enabled.
@@ -596,13 +635,13 @@ end
 -- Enables or disables double crit sounds.
 function KittyEnableDoubleCrits(Double)
 	VgerCore.Assert(Double == true or Double == false, "New value should be true or false.")
-	KittyOptions.DoubleCrits = Double
+	SetOption("DoubleCrits", Double)
 end
 
 -- Enables or disables "only play 5" mode.
 function KittyEnableOnlyPlay5(OnlyPlay5)
 	VgerCore.Assert(OnlyPlay5 == true or OnlyPlay5 == false, "New value should be true or false.")
-	KittyOptions.OnlyPlay5 = OnlyPlay5
+	SetOption("OnlyPlay5", OnlyPlay5)
 end
 
 -- Plays the appropriate sound effect for when the number of combo points changes.
@@ -843,7 +882,11 @@ function KittySelectSoundPack(Name)
 		return
 	end
 
-	KittyOptions.SoundPack = Name
+	addon.SetSoundPackPreference(Name)
+end
+
+function addon.SetSoundPackPreference(Name)
+	SetOption("SoundPack", Name)
 end
 
 -- Returns the internal name of the currently selected sound pack.
@@ -891,12 +934,7 @@ end
 
 KittyCoreFrame:SetScript("OnEvent", KittyOnEvent)
 
-KittyCoreFrame:RegisterEvent("VARIABLES_LOADED")
-KittyCoreFrame:RegisterEvent("UNIT_AURA")
-KittyCoreFrame:RegisterEvent("UNIT_POWER_UPDATE")
-if VgerCore.SpecsExist then
-	KittyCoreFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-end
+KittyCoreFrame:RegisterEvent("ADDON_LOADED")
 
 -- Register the default sound pack
 KittyRegisterSoundPack(KittyDefaultSoundPackInternalName, KittyDefaultSoundPack)

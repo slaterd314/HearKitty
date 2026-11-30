@@ -3,6 +3,7 @@
 
 ------------------------------------------------------------
 
+local addonName, addon = ...
 local KittyUICancelOptions = nil
 
 ------------------------------------------------------------
@@ -10,35 +11,54 @@ local KittyUICancelOptions = nil
 ------------------------------------------------------------
 
 local HearKittyOptionsCategory
+local LegacyCategoryRegistered
+local RefreshSettings
 
 function KittyUI_OnLoad()
-	-- Register the Interface Options page.
 	KittyUIFrame.name = "Hear Kitty"
 	KittyUIFrame.ID = KittyUIFrame.name
 	KittyUIFrame.default = KittyUI_OnDefaults
 	KittyUIFrame.cancel = KittyUI_OnCancel
-	if Settings and Settings.RegisterCanvasLayoutCategory then
-		HearKittyOptionsCategory = Settings.RegisterCanvasLayoutCategory(KittyUIFrame, KittyUIFrame.name)
-		Settings.RegisterAddOnCategory(HearKittyOptionsCategory)
-	elseif InterfaceOptions_AddCategory then
-		InterfaceOptions_AddCategory(KittyUIFrame)
-	end
-	-- Update the version display.
-	local Version = C_AddOns.GetAddOnMetadata("Hear Kitty", "Version")
-	if Version then
+	KittyUIFrame.okay = function() KittyUICancelOptions = nil end
+	KittyUIFrame.OnDefault = KittyUI_OnDefaults
+	KittyUIFrame.OnRefresh = RefreshSettings
+	addon.InitializeSettings()
+end
+
+function addon.InitializeSettings()
+	if not addon.initialized or not KittyUIFrame then return false end
+	if HearKittyOptionsCategory or LegacyCategoryRegistered then return true end
+
+	local GetMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+	local Version = GetMetadata and GetMetadata(addonName, "Version")
+	if Version and KittyUIFrame_AboutVersionLabel then
 		KittyUIFrame_AboutVersionLabel:SetText(string.format(KittyUIFrame_AboutVersionLabel_Text, Version))
 	end
+
+	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory and Settings.OpenToCategory then
+		HearKittyOptionsCategory = Settings.RegisterCanvasLayoutCategory(KittyUIFrame, KittyUIFrame.name)
+		if HearKittyOptionsCategory then
+			Settings.RegisterAddOnCategory(HearKittyOptionsCategory)
+		end
+	elseif InterfaceOptions_AddCategory and InterfaceOptionsFrame_OpenToCategory then
+		InterfaceOptions_AddCategory(KittyUIFrame)
+		LegacyCategoryRegistered = true
+	end
+	return HearKittyOptionsCategory ~= nil or LegacyCategoryRegistered == true
 end
 
 function KittyUI_Show()
-	if Settings and Settings.OpenToCategory then
-		Settings.OpenToCategory(HearKittyOptionsCategory)
-	elseif InterfaceOptionsFrame_OpenToCategory then
+	if not addon.InitializeSettings() then return end
+	if HearKittyOptionsCategory and Settings and Settings.OpenToCategory then
+		local categoryID = HearKittyOptionsCategory.GetID and HearKittyOptionsCategory:GetID()
+		if type(categoryID) == "number" then Settings.OpenToCategory(categoryID) end
+	elseif LegacyCategoryRegistered and InterfaceOptionsFrame_OpenToCategory then
 		InterfaceOptionsFrame_OpenToCategory(KittyUIFrame)
 	end
 end
 
-function KittyUI_OnShow()
+function RefreshSettings()
+	if not addon.initialized then return end
 	-- When the Hear Kitty Interface Options window is shown, update the state of controls based on current Hear Kitty options.
 	KittyUIFrame_EnableSoundsCheck:SetChecked(KittyOptions.Enabled)
 	UIDropDownMenu_SetWidth(KittyUIFrame_SoundPackDropDown, 140)
@@ -58,34 +78,39 @@ function KittyUI_OnShow()
 	else
 		KittyUIFrame_DoubleCritsCheck:Enable()
 	end
-	-- Also, save a copy of their current options so that they can be reset if the user clicks Cancel.
-	KittyUICancelOptions = { }
-	KittyUICancelOptions.Enabled = KittyOptions.Enabled
-	KittyUICancelOptions.DoubleCrits = KittyOptions.DoubleCrits
-	KittyUICancelOptions.OnlyPlay5 = KittyOptions.OnlyPlay5
-	KittyUICancelOptions.Channel = KittyOptions.Channel
 end
 
-function KittyUI_OnHide()
-	KittyUICancelOptions = nil
+function KittyUI_OnShow()
+	if not addon.initialized then return end
+	if LegacyCategoryRegistered and not KittyUICancelOptions then
+		KittyUICancelOptions = {
+			Enabled = KittyOptions.Enabled,
+			DoubleCrits = KittyOptions.DoubleCrits,
+			OnlyPlay5 = KittyOptions.OnlyPlay5,
+			Channel = KittyOptions.Channel,
+			SoundPack = KittyOptions.SoundPack,
+		}
+	end
+	RefreshSettings()
 end
 
 function KittyUI_OnCancel()
-	-- Reset all Hear Kitty options to the state they were in when the UI was first launched.
 	if KittyUICancelOptions then
-		KittyOptions.Enabled = KittyUICancelOptions.Enabled
-		KittyOptions.DoubleCrits = KittyUICancelOptions.DoubleCrits
-		KittyOptions.OnlyPlay5 = KittyUICancelOptions.OnlyPlay5
-		KittyOptions.Channel = KittyUICancelOptions.Channel
-	else
-		-- Looks like the user closed Interface Options without even getting to the Hear Kitty options, so do nothing.
+		local snapshot = KittyUICancelOptions
+		KittyUICancelOptions = nil
+		KittyEnable(snapshot.Enabled)
+		KittyEnableDoubleCrits(snapshot.DoubleCrits)
+		KittyEnableOnlyPlay5(snapshot.OnlyPlay5)
+		KittySetSoundChannel(snapshot.Channel)
+		addon.SetSoundPackPreference(snapshot.SoundPack)
+		RefreshSettings()
 	end
 end
 
 function KittyUI_OnDefaults()
-	-- Reset all Hear Kitty options to their defaults.
+	if not addon.initialized then return end
 	KittyResetOptions()
-	KittyUI_OnShow()
+	RefreshSettings()
 end
 
 function KittyUIFrame_EnableSoundsCheck_OnClick()
