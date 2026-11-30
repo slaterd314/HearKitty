@@ -14,13 +14,7 @@ HearKittyVersion = 1.1203
 -- Hear Kitty requires this version of VgerCore:
 local KittyVgerCoreVersionRequired = 1.21
 
--- Timer
-local KittyTimerCountdown = 0
-
--- Other
-local KittyQueueActive = false
-local KittySoundOnTimer = nil
-local KittyRequeuesOnTimer = 0
+local playback
 
 -- Sound packs (the default sound pack is actually registered later in the file)
 local KittySoundPacks = { }
@@ -92,7 +86,7 @@ function addon.InvalidateResource()
 	gameplay.Tracker = nil
 	gameplay.Count = nil
 	gameplay.Cap = nil
-	KittyStopTimer()
+	if playback and playback.Generation then KittyStopTimer() end
 end
 
 function addon.SettingsChanged()
@@ -268,24 +262,34 @@ end
 
 -- Handles timer updates.  Called once per video frame.
 function KittyOnUpdate(self, Elapsed)
-	KittyTimerCountdown = KittyTimerCountdown - Elapsed
-	if KittyTimerCountdown <= 0 then
-		-- Was there a sound on the timer?  If not, then the timer can now be shut off.
-		if KittySoundOnTimer == nil then
+	local Sequence = playback
+	if not Sequence then return end
+	Sequence.Remaining = Sequence.Remaining - Elapsed
+	if Sequence.Remaining > 0 then return end
+	if not Sequence.Next then
+		KittyStopTimer()
+		return
+	end
+
+	if Sequence.Generation then
+		if Sequence.Generation ~= gameplay.Generation or not KittyOptions.Enabled then
 			KittyStopTimer()
 			return
 		end
-		-- Play this sound effect.
-		KittyPlayOneSound(KittySoundOnTimer)
-		-- Then, queue the next sound if there is one, or queue the "sounds are done" timer.
-		KittyTimerCountdown = KittyTimerCountdown + KittyGetSoundDelay()
-		if KittyRequeuesOnTimer > 0 then
-			KittySoundOnTimer = KittySoundOnTimer + 1
-			KittyRequeuesOnTimer = KittyRequeuesOnTimer - 1
-		else
-			KittySoundOnTimer = nil
+		if targetSamplePending then return end
+		local Count, Cap = addon.ReadActiveResource()
+		if Count == nil or Cap ~= Sequence.Cap then
+			addon.InvalidateResource()
+			return
+		end
+		if Count < Sequence.Next then
+			KittyStopTimer()
+			return
 		end
 	end
+	KittyPlayOneSound(Sequence.Next, false, Sequence.Cap)
+	Sequence.Next = Sequence.Next < Sequence.Last and Sequence.Next + 1 or nil
+	Sequence.Remaining = KittyGetSoundDelay()
 end
 
 ------------------------------------------------------------
@@ -316,18 +320,9 @@ function KittyFillMissingOptions()
 	if not soundChannels[KittyOptions.Channel] then KittyOptions.Channel = defaultOptions.Channel end
 end
 
--- Starts the timer counting down from a specified duration.
-function KittyStartTimer(Duration)
-	KittyQueueActive = true
-	KittyTimerCountdown = Duration
-	KittyCoreFrame:SetScript("OnUpdate", KittyOnUpdate)
-end
-
--- Immediately stops the timer from firing.  Does not clear any other state information.
+-- Cancels pending playback without affecting the resource baseline.
 function KittyStopTimer()
-	KittyQueueActive = false
-	KittyTimerCountdown = nil
-	KittySoundOnTimer = nil
+	playback = nil
 	KittyCoreFrame:SetScript("OnUpdate", nil)
 end
 
@@ -383,68 +378,61 @@ end
 
 -- Plays a range of sounds, queueing as necessary.  Optionally specifies the duration for the first sound queue;
 -- subsequent sounds will use the standard duration.
-function KittyPlaySoundRange(Start, End, FirstDuration)
-	VgerCore.Assert(Start <= End, "Start should be less than or equal to End.")
-	if Start > End then return end
-
-	-- If there are other sounds waiting in the queue, just add to the queue and don't play anything immediately.
-	if KittyQueueActive then
-		if KittySoundOnTimer then
-			-- There are other actual sounds waiting in the queue.
-			KittyRequeuesOnTimer = End - KittySoundOnTimer
-		else
-			-- There are no sounds waiting in the queue, but we just finished playing the last one.
-			KittySoundOnTimer = Start
-			KittyRequeuesOnTimer = End - Start - 1
-		end
+local function QueueSoundRange(Start, End, Cap, Generation, FirstDuration)
+	if not KittyOptions.Enabled or Start > End then return end
+	if FirstDuration and Generation and playback and playback.Generation == Generation then
+		playback.Next = playback.Next or Start
+		playback.Last = End
 		return
 	end
 
-	-- Play the starting sound.
-	KittyPlayOneSound(Start)
-
-	-- Finally, queue other sounds as necessary.
-	if Start == End then
-		-- We don't need to queue other sounds, but we do need to put "nothing" on the queue so that the next sound
-		-- played still has to wait its turn.
-		KittySoundOnTimer = nil
-		KittyRequeuesOnTimer = 0
-	else
-		KittySoundOnTimer = Start + 1
-		KittyRequeuesOnTimer = End - Start - 1
+	KittyStopTimer()
+	KittyPlayOneSound(Start, false, Cap)
+	if FirstDuration then
+		playback = {
+			Next = Start < End and Start + 1 or nil,
+			Last = End,
+			Cap = Cap,
+			Generation = Generation,
+			Remaining = FirstDuration,
+		}
+		KittyCoreFrame:SetScript("OnUpdate", KittyOnUpdate)
 	end
-	if FirstDuration == nil then FirstDuration = KittyGetSoundDelay() end
-	KittyStartTimer(FirstDuration)
 end
 
--- Immediately plays one combo point sound effect.  (Contrast with KittyComboSound.)
--- Pass in EvenIfOff to play the sound effect even if sounds are disabled.
-function KittyPlayOneSound(ComboPoints, EvenIfOff)
-	VgerCore.Assert(KittyCurrentMaxStacks, "KittyCurrentMaxStacks should be set.")
+addon.PlayGameplayTones = QueueSoundRange
 
+function KittyPlaySoundRange(Start, End, FirstDuration)
+	QueueSoundRange(Start, End, KittyCurrentMaxStacks, nil, FirstDuration or KittyGetSoundDelay())
+end
+
+-- Immediately plays one combo point sound effect.
+-- Pass in EvenIfOff to play the sound effect even if sounds are disabled.
+function KittyPlayOneSound(ComboPoints, EvenIfOff, StackCap)
+	StackCap = StackCap or KittyCurrentMaxStacks
 	if (not EvenIfOff) and not KittyOptions.Enabled then return end
 
 	-- Look in the current sound pack for the appropriate sound to play. If it's not present, see if it's something
 	-- we can guess a decent sound for. If THAT'S not present, just use the sound from the default sound pack.
-	local SoundKey = "Combo" .. KittyCurrentMaxStacks .. "StackSound" .. ComboPoints
+	local SoundKey = "Combo" .. StackCap .. "StackSound" .. ComboPoints
 	local Filename = KittyCurrentSoundPack()[SoundKey]
 	if not Filename then
 		-- This sound pack doesn't have a sound defined for this situation. See if we can pick a decent one from the
 		-- basic set of 5-point sounds.
 		local AltSoundKey
-		if KittyCurrentMaxStacks == 3 then
+		if StackCap == 3 then
 			if ComboPoints == 0 then
 				AltSoundKey = "Combo5StackSound0"
 			else
 				AltSoundKey = "Combo5StackSound" .. (ComboPoints + 2)
 			end
-		elseif KittyCurrentMaxStacks == 4 then
+		elseif StackCap == 4 then
 			if ComboPoints < 3 then
 				AltSoundKey = "Combo5StackSound" .. ComboPoints
 			else
 				AltSoundKey = "Combo5StackSound" .. (ComboPoints + 1)
 			end
-		elseif KittyCurrentMaxStacks == 6 then
+		elseif StackCap == 6 then
 			if ComboPoints == 0 then
 				AltSoundKey = "Combo5StackSound0"
 			elseif ComboPoints == 1 then
@@ -452,7 +440,7 @@ function KittyPlayOneSound(ComboPoints, EvenIfOff)
 			else
 				AltSoundKey = "Combo5StackSound" .. (ComboPoints - 1)
 			end
-		elseif KittyCurrentMaxStacks == 7 then
+		elseif StackCap == 7 then
 			if ComboPoints < 3 then
 				AltSoundKey = "Combo5StackSound" .. ComboPoints
 			else
@@ -460,16 +448,16 @@ function KittyPlayOneSound(ComboPoints, EvenIfOff)
 			end
 		end
 		if AltSoundKey then
-			if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. KittyCurrentMaxStacks .. "]  No sound defined to trying alternate:") end
+			if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. StackCap .. "]  No sound defined to trying alternate:") end
 			Filename = KittyCurrentSoundPack()[AltSoundKey]
 		end
 	end
 	if not Filename then Filename = KittyDefaultSoundPack[SoundKey] end
 	if not Filename then
-		VgerCore.Fail("Hear Kitty has no sound defined for " .. tostring(ComboPoints) .. "/" .. tostring(KittyCurrentMaxStacks) .. ".  Did an ability change?")
+		VgerCore.Fail("Hear Kitty has no sound defined for " .. tostring(ComboPoints) .. "/" .. tostring(StackCap) .. ".  Did an ability change?")
 		Filename = "Combo5StackSound1"
 	end
-	if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. KittyCurrentMaxStacks .. "]  "  .. Filename) end
+	if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. StackCap .. "]  "  .. Filename) end
 	PlaySoundFile(Filename, KittyOptions.Channel)
 end
 
