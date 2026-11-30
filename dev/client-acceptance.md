@@ -15,13 +15,15 @@ The installed builds below came from `.build.info`. The Forever row includes a l
 
 | Client | Installed build | Package and settings | Gameplay |
 | --- | --- | --- | --- |
-| Retail | `12.1.5.70961` | Pending | Pending |
-| Forever | `1.60.1.71139` | Revision 1 initialized. Tester confirmed the Settings panel and sound preview. | Tester confirmed audible combo-point tones on revision 1. Class, event sequence, and combat-context details pending. |
-| Classic Era | `1.15.9.70576` | Pending | Pending |
-| Burning Crusade Classic Anniversary | `2.5.6.70577` | Pending | Pending |
-| Mists of Pandaria Classic | `5.5.4.71089` | Pending | Pending |
+| Retail | `12.1.5.70961` | Revision 2 installed. In-client settings pending. | Pending |
+| Forever | `1.60.1.71139` | Revision 2 installed. Revision 1 initialized and passed Settings and sound preview. | Tester confirmed audible combo-point tones on revision 1. Revision 2, class, event sequence, and combat-context details pending. |
+| Classic Era | `1.15.9.70576` | Revision 2 clean install verified on disk. In-client settings pending. | Pending |
+| Burning Crusade Classic Anniversary | `2.5.6.70577` | Revision 2 clean install verified on disk. In-client settings pending. | Pending |
+| Mists of Pandaria Classic | `5.5.4.71089` | Revision 2 installed. In-client settings pending. | Pending |
 
 On November 30, 2026, all 25 files in the original candidate ZIP matched the files under Forever's `Interface/AddOns/HearKitty` byte for byte. The running executable reported product version `1.60.1.71139`. At 3:04 p.m. ET, the client wrote a new per-character `KittyOptions` table with the five expected fields. The in-game tester confirmed the Settings panel, preview, and combo-point tones. These results cover the original candidate. Target changes, extended combat and secrecy cases, alternate locale, and revision 2 still need separate results.
+
+Revision 2 is now staged in all five installed clients. Each install matched all 25 ZIP members byte for byte after restoring normal `AddOns` permission inheritance on the staged copies. Classic Era and Anniversary used empty addon slots. In Retail, Forever, and Mists, the previous addon folder is backed up at `Interface/HearKitty-before-compatibility-r2`, outside `AddOns`. All character saved variables were left in place. To restore a previous addon while WoW is closed, move the candidate folder out of `AddOns`, then move the backup back to `Interface/AddOns/HearKitty`.
 
 1. Install the candidate on a test client with out-of-date addons disabled. Preserve the existing addon folder and saved variables when testing an upgrade. Record all four returns of `GetBuildInfo()`, project ID, and locale. Recheck the build after any maintenance.
 2. Open `/hearkitty` and hear a preview on Master and SFX. Verify the AddOns settings entry, defaults, clean login, reload persistence, another locale, a real dependent sound pack, and coexistence with Pawn or another VgerCore consumer where available.
