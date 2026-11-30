@@ -15,6 +15,7 @@ HearKittyVersion = 1.1203
 local KittyVgerCoreVersionRequired = 1.21
 
 local playback
+local PlayOneSound
 
 -- Sound packs (the default sound pack is actually registered later in the file)
 local KittySoundPacks = { }
@@ -287,9 +288,9 @@ function KittyOnUpdate(self, Elapsed)
 			return
 		end
 	end
-	KittyPlayOneSound(Sequence.Next, false, Sequence.Cap)
+	PlayOneSound(Sequence.Next, Sequence.Cap, Sequence.SoundPack, Sequence.Channel)
 	Sequence.Next = Sequence.Next < Sequence.Last and Sequence.Next + 1 or nil
-	Sequence.Remaining = KittyGetSoundDelay()
+	Sequence.Remaining = Sequence.Delay
 end
 
 ------------------------------------------------------------
@@ -387,13 +388,17 @@ local function QueueSoundRange(Start, End, Cap, Generation, FirstDuration)
 	end
 
 	KittyStopTimer()
-	KittyPlayOneSound(Start, false, Cap)
+	local SoundPack, Channel = KittyCurrentSoundPack(), KittyOptions.Channel
+	PlayOneSound(Start, Cap, SoundPack, Channel)
 	if FirstDuration then
 		playback = {
 			Next = Start < End and Start + 1 or nil,
 			Last = End,
 			Cap = Cap,
 			Generation = Generation,
+			SoundPack = SoundPack,
+			Channel = Channel,
+			Delay = KittyGetSoundDelay(),
 			Remaining = FirstDuration,
 		}
 		KittyCoreFrame:SetScript("OnUpdate", KittyOnUpdate)
@@ -402,20 +407,20 @@ end
 
 addon.PlayGameplayTones = QueueSoundRange
 
-function KittyPlaySoundRange(Start, End, FirstDuration)
-	QueueSoundRange(Start, End, KittyCurrentMaxStacks, nil, FirstDuration or KittyGetSoundDelay())
+function addon.PlayPreview(Start, End, Cap)
+	QueueSoundRange(Start, End, Cap, nil, Start < End and KittyGetSoundDelay() or nil)
 end
 
--- Immediately plays one combo point sound effect.
--- Pass in EvenIfOff to play the sound effect even if sounds are disabled.
-function KittyPlayOneSound(ComboPoints, EvenIfOff, StackCap)
-	StackCap = StackCap or KittyCurrentMaxStacks
-	if (not EvenIfOff) and not KittyOptions.Enabled then return end
+local function SoundPath(SoundPack, Key)
+	local Path = SoundPack[Key]
+	if type(Path) == "string" and Path ~= "" then return Path end
+end
 
+function PlayOneSound(ComboPoints, StackCap, SoundPack, Channel)
 	-- Look in the current sound pack for the appropriate sound to play. If it's not present, see if it's something
 	-- we can guess a decent sound for. If THAT'S not present, just use the sound from the default sound pack.
 	local SoundKey = "Combo" .. StackCap .. "StackSound" .. ComboPoints
-	local Filename = KittyCurrentSoundPack()[SoundKey]
+	local Filename = SoundPath(SoundPack, SoundKey)
 	if not Filename then
 		-- This sound pack doesn't have a sound defined for this situation. See if we can pick a decent one from the
 		-- basic set of 5-point sounds.
@@ -448,17 +453,16 @@ function KittyPlayOneSound(ComboPoints, EvenIfOff, StackCap)
 			end
 		end
 		if AltSoundKey then
-			if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. StackCap .. "]  No sound defined to trying alternate:") end
-			Filename = KittyCurrentSoundPack()[AltSoundKey]
+			Filename = SoundPath(SoundPack, AltSoundKey)
 		end
 	end
-	if not Filename then Filename = KittyDefaultSoundPack[SoundKey] end
+	if not Filename then Filename = SoundPath(KittyDefaultSoundPack, SoundKey) end
 	if not Filename then
-		VgerCore.Fail("Hear Kitty has no sound defined for " .. tostring(ComboPoints) .. "/" .. tostring(StackCap) .. ".  Did an ability change?")
-		Filename = "Combo5StackSound1"
+		if KittyDebug then VgerCore.Message("No Hear Kitty sound for " .. ComboPoints .. "/" .. StackCap) end
+		return
 	end
 	if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. StackCap .. "]  "  .. Filename) end
-	PlaySoundFile(Filename, KittyOptions.Channel)
+	PlaySoundFile(Filename, Channel)
 end
 
 -- Returns the currently selected sound pack if available, or the default one if the selected one
@@ -471,11 +475,10 @@ end
 -- of the "0" sound effect.
 function KittyGetSoundDelay(Long)
 	local SoundPack = KittyCurrentSoundPack()
-	if Long then
-		return SoundPack.LongSoundDelay or KittyDefaultSoundPack.LongSoundDelay
-	else
-		return SoundPack.SoundDelay or KittyDefaultSoundPack.SoundDelay
-	end
+	local Key = Long and "LongSoundDelay" or "SoundDelay"
+	local Delay = SoundPack[Key]
+	if type(Delay) == "number" and Delay > 0 and Delay < math.huge then return Delay end
+	return KittyDefaultSoundPack[Key]
 end
 
 -- Displays Hear Kitty usage information.
