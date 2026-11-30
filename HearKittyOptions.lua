@@ -3,7 +3,7 @@
 
 ------------------------------------------------------------
 
-local _, addon = ...
+local addonName, addon = ...
 local KittyUICancelOptions = nil
 
 ------------------------------------------------------------
@@ -11,30 +11,44 @@ local KittyUICancelOptions = nil
 ------------------------------------------------------------
 
 local HearKittyOptionsCategory
+local LegacyCategoryRegistered
 
 function KittyUI_OnLoad()
-	-- Register the Interface Options page.
 	KittyUIFrame.name = "Hear Kitty"
 	KittyUIFrame.ID = KittyUIFrame.name
 	KittyUIFrame.default = KittyUI_OnDefaults
 	KittyUIFrame.cancel = KittyUI_OnCancel
-	if Settings and Settings.RegisterCanvasLayoutCategory then
-		HearKittyOptionsCategory = Settings.RegisterCanvasLayoutCategory(KittyUIFrame, KittyUIFrame.name)
-		Settings.RegisterAddOnCategory(HearKittyOptionsCategory)
-	elseif InterfaceOptions_AddCategory then
-		InterfaceOptions_AddCategory(KittyUIFrame)
-	end
-	-- Update the version display.
-	local Version = C_AddOns.GetAddOnMetadata("Hear Kitty", "Version")
-	if Version then
+	addon.InitializeSettings()
+end
+
+function addon.InitializeSettings()
+	if not addon.initialized or not KittyUIFrame then return false end
+	if HearKittyOptionsCategory or LegacyCategoryRegistered then return true end
+
+	local GetMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+	local Version = GetMetadata and GetMetadata(addonName, "Version")
+	if Version and KittyUIFrame_AboutVersionLabel then
 		KittyUIFrame_AboutVersionLabel:SetText(string.format(KittyUIFrame_AboutVersionLabel_Text, Version))
 	end
+
+	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory and Settings.OpenToCategory then
+		HearKittyOptionsCategory = Settings.RegisterCanvasLayoutCategory(KittyUIFrame, KittyUIFrame.name)
+		if HearKittyOptionsCategory then
+			Settings.RegisterAddOnCategory(HearKittyOptionsCategory)
+		end
+	elseif InterfaceOptions_AddCategory and InterfaceOptionsFrame_OpenToCategory then
+		InterfaceOptions_AddCategory(KittyUIFrame)
+		LegacyCategoryRegistered = true
+	end
+	return HearKittyOptionsCategory ~= nil or LegacyCategoryRegistered == true
 end
 
 function KittyUI_Show()
-	if Settings and Settings.OpenToCategory then
-		Settings.OpenToCategory(HearKittyOptionsCategory)
-	elseif InterfaceOptionsFrame_OpenToCategory then
+	if not addon.InitializeSettings() then return end
+	if HearKittyOptionsCategory and Settings and Settings.OpenToCategory then
+		local categoryID = HearKittyOptionsCategory.GetID and HearKittyOptionsCategory:GetID()
+		if type(categoryID) == "number" then Settings.OpenToCategory(categoryID) end
+	elseif LegacyCategoryRegistered and InterfaceOptionsFrame_OpenToCategory then
 		InterfaceOptionsFrame_OpenToCategory(KittyUIFrame)
 	end
 end

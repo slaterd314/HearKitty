@@ -98,6 +98,10 @@ function KittyOnEvent(self, Event, arg1, arg2)
 		return
 	end
 	if not addon.initialized then return end
+	if Event == "SETTINGS_LOADED" then
+		if addon.InitializeSettings() then self:UnregisterEvent(Event) end
+		return
+	end
 
 	local PetHasInterestingBuffs
 	if VgerCore.IsCataclysm then
@@ -153,7 +157,10 @@ function KittyInitialize()
 	-- from a previous version and are missing one or more options, fill them in with defaults.
 	KittyFillMissingOptions()
 	addon.initialized = true
-	if addon.InitializeSettings then addon.InitializeSettings() end
+	if addon.InitializeSettings and not addon.InitializeSettings()
+		and C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("SETTINGS_LOADED") then
+		KittyCoreFrame:RegisterEvent("SETTINGS_LOADED")
+	end
 
 	KittyCoreFrame:UnregisterEvent("ADDON_LOADED")
 	KittyCoreFrame:RegisterEvent("UNIT_AURA")
