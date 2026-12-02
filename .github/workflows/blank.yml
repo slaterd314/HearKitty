@@ -29,7 +29,7 @@ jobs:
           echo "Building HearKitty package..."
           /usr/bin/pwsh ./dev/build_package.ps1
       - name: Publish Artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: HearKitty
           path: out/build/*.zip
