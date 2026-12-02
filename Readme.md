@@ -1,34 +1,24 @@
 # Hear Kitty
 
-Hear Kitty plays soothing and distinct orchestral sounds as you gain and spend your combat resources. It's like having your own theme music! You'll hear tones as you gain combo points or stacks of your buffs, and when you hear the final note played, you'll know it's time for a finishing move. Never watch for little red dots or buff stacks again!
+Hear Kitty plays orchestral tones as you gain and spend readable combat resources.
 
-These classes and specs work with Hear Kitty:
+## Compatibility preview
 
-* Unholy death knights: Shadow Infusion (Classic)
-* Balance druids: astral power (Classic)
-* Feral druids: combo points
-* Evokers: essence
-* Marksmanship hunters: Ready, Set, Aim, and Fire! (Classic)
-* Arcane mages: arcane charges (Classic)
-* Fire mages: Blessing of the Sun King (Classic)
-* Frost mages with Glacial Spike: icicles (Classic)
-* Monks: chi and Teachings of the Monastery (Classic)
-* Paladins: holy power
-* Discipline priests: evangelism (Classic)
-* Shadow priests: insanity (Classic) and shadow orbs (Classic)
-* Rogues: combo points
-* Elemental and Enhancement shamans: maelstrom (Classic) and Rolling Thunder (Classic)
-* Warlocks: soul shards
+This development build targets the clients below. In-game validation is pending.
+
+| Client | Installation folder | Gameplay cues to verify |
+| --- | --- | --- |
+| Retail / Midnight | `_retail_` | Rogue and cat-form Druid combo points, Holy Power, Chi, Soul Shards, Arcane Charges, and Essence |
+| WoW: Forever | `_forever_` | Rogue and cat-form Druid combo points |
+| Classic Era | `_classic_era_` | Rogue and cat-form Druid combo points |
+| Burning Crusade Classic Anniversary | `_anniversary_` | Rogue and cat-form Druid combo points |
+| Mists of Pandaria Classic | `_classic_` | Rogue and cat-form Druid combo points, Holy Power, Chi, and Soul Shards |
+
+On Retail and Forever, the addon mutes gameplay tones when WoW restricts the current count or its cap. Sound previews remain available through `/hearkitty` while Hear Kitty sounds are enabled. This build provides resource tones only for the candidates listed above.
 
 ## Installing
 
-Hear Kitty is installed like any other World of Warcraft addon. If you're not using a tool to manage your addons, extract the HearKitty folder from the zip file to your addons folder, which will be in a location like one of these:
-
-```
-C:\Users\Public\Games\World of Warcraft\_retail_\Interface\AddOns
-C:\Program Files\World of Warcraft\_retail_\Interface\AddOns
-C:\Program Files (x86)\World of Warcraft\_retail_\Interface\AddOns
-```
+Extract the ZIP into the chosen client folder's `Interface\AddOns` directory. For example, on Forever the resulting path is `World of Warcraft\_forever_\Interface\AddOns\HearKitty\HearKitty.toc`. Use the folder in the table for each client you play.
 
 ### Installing sound packs
 
@@ -61,7 +51,7 @@ Normally, Hear Kitty sounds will play even if game sounds are disabled, and they
 
 ### Only play a tone when resource is maxed
 
-Check this option to cause Hear Kitty to skip the sounds for combo points 1-4 so you only hear a sound when your combo points are maxed out.
+Check this option to hear a tone at the resource's actual cap and its reset tone at zero. Intermediate counts are silent.
 
 ### Play multiple tones on a crit
 
@@ -106,6 +96,12 @@ If you'd like to develop your own sound pack for Hear Kitty, [fork this template
 Another one of Vger's mods, "Gyro: Get Your Raid On!", lets you set up macros that are run whenever you join or leave a raid. If you want to set up Hear Kitty so that sounds don't play when you're in a raid, first download Gyro from your favorite mod site (or [vgermods.com](https://www.vgermods.com/)). Then, add `/hearkitty off` to your GyroStartRaid macro, and `/hearkitty on` to your GyroEndRaid macro. For more information, see the readme that comes with the Gyro mod.
 
 ## Release history
+
+### Unreleased Compatibility development build
+
+* Added a shared manifest for five client flavors and client-specific combo-point readers.
+* Gameplay cues pause when their inputs are restricted. Queued tones and previews use their own playback settings.
+* Updated settings navigation and kept existing per-character preferences and sound-pack choices.
 
 ### Version 1.12.3
 

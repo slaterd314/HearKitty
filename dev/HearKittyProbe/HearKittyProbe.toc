@@ -1,0 +1,5 @@
+## Interface: 120105, 16001, 11509, 20506, 50504
+## Title: Hear Kitty Development Probe
+## Notes: Prints readable combo point samples and context events while explicitly enabled.
+
+HearKittyProbe.lua

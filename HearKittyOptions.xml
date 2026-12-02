@@ -155,7 +155,6 @@
 		<Scripts>
 			<OnLoad function="KittyUI_OnLoad" />
 			<OnShow function="KittyUI_OnShow" />
-			<OnHide function="KittyUI_OnHide" />
 		</Scripts>
 		
 	</Frame>
