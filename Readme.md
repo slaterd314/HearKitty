@@ -97,7 +97,7 @@ Another one of Vger's mods, "Gyro: Get Your Raid On!", lets you set up macros th
 
 ## Release history
 
-### Compatibility development build
+### Unreleased Compatibility development build
 
 * Added a shared manifest for five client flavors and client-specific combo-point readers.
 * Gameplay cues pause when their inputs are restricted. Queued tones and previews use their own playback settings.
