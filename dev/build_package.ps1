@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$repositoryRoot = Split-Path -Parent $PSScriptRoot
 
 function Get-RuntimeFilePath {
     param([string]$Name)
@@ -7,14 +8,14 @@ function Get-RuntimeFilePath {
         throw "Invalid runtime file path: $Name"
     }
 
-    $path = Join-Path $PSScriptRoot $Name
+    $path = Join-Path $repositoryRoot $Name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Missing runtime file: $Name"
     }
     return $path
 }
 
-$manifestPath = Join-Path $PSScriptRoot 'HearKitty.toc'
+$manifestPath = Join-Path $repositoryRoot 'HearKitty.toc'
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8
 $versions = [regex]::Matches($manifest, '(?m)^##[ \t]+Version[ \t]*:[ \t]*([0-9]+\.[0-9]+\.[0-9]+(?:-dev)?)[ \t]*\r?$')
 if ($versions.Count -ne 1) {
@@ -58,7 +59,7 @@ $entries = [string[]]@($files)
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$buildDirectory = Join-Path $PSScriptRoot 'out\build'
+$buildDirectory = Join-Path $repositoryRoot 'out/build'
 [void][IO.Directory]::CreateDirectory($buildDirectory)
 $timestamp = [DateTime]::Now.ToString('yyyy-MM-dd_HH-mm-ss', [Globalization.CultureInfo]::InvariantCulture)
 $destination = Join-Path $buildDirectory ('HearKitty_{0}_{1}.zip' -f $version, $timestamp)
