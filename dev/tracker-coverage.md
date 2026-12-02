@@ -7,20 +7,20 @@ Retail and Forever passed a general live smoke test on revision 2. The tester di
 | Client | Class or form | Tracker key | Candidate reader | Live result |
 | --- | --- | --- | --- | --- |
 | Retail | Rogue | `COMBO_POINTS` | Player power | Pending |
-| Retail | Druid in Cat Form | `COMBO_POINTS` | Player power | Pending |
+| Retail | Druid in Cat Form | `COMBO_POINTS` | Player power | Passed |
 | Retail | Paladin | `HOLY_POWER` | Player power | Pending |
 | Retail | Windwalker Monk | `CHI` | Player power | Pending |
 | Retail | Warlock | `SOUL_SHARDS` | Player power | Pending |
 | Retail | Arcane Mage | `ARCANE_CHARGES` | Player power | Pending |
 | Retail | Evoker | `ESSENCE` | Player power | Pending |
 | Forever | Rogue | `COMBO_POINTS` | Target combo points | Pending |
-| Forever | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Pending |
+| Forever | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Passed |
 | Classic Era | Rogue | `COMBO_POINTS` | Target combo points | Deferred |
-| Classic Era | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Deferred |
+| Classic Era | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Passed |
 | Burning Crusade Classic Anniversary | Rogue | `COMBO_POINTS` | Target combo points | Deferred |
-| Burning Crusade Classic Anniversary | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Deferred |
+| Burning Crusade Classic Anniversary | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Passed |
 | Mists of Pandaria Classic | Rogue | `COMBO_POINTS` | Target combo points | Deferred |
-| Mists of Pandaria Classic | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Deferred |
+| Mists of Pandaria Classic | Druid in Cat Form | `COMBO_POINTS` | Target combo points | Passed |
 | Mists of Pandaria Classic | Paladin | `HOLY_POWER` | Player power | Deferred |
 | Mists of Pandaria Classic | Monk | `CHI` | Player power | Deferred |
 | Mists of Pandaria Classic | Warlock | `SOUL_SHARDS` | Player power | Deferred |

@@ -21,7 +21,7 @@ www.vgermods.com
 /hearkitty [on | off] -- Turn Hear Kitty sound effects on (default) or off.
 ]=],
 	UI = {
-		AboutTranslation = "Official English version",
+		AboutTranslation = "Unofficial English update",
 		AboutVersion = "Version %s",
 		OptionsDoubleCrits = "Play multiple tones on a crit",
 		OptionsDoubleCritsTooltip = [=[Plays multiple tones when you gain more than one resource at once.
