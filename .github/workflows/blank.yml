@@ -31,6 +31,5 @@ jobs:
       - name: Publish Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: HearKitty
           path: out/build/*.zip
 
