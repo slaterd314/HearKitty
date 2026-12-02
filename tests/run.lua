@@ -19,7 +19,7 @@ local function ready(Flavor, Options, Mode)
 	return World
 end
 
-test("Lua 5.1 event and playback fixture", function()
+test("event and playback fixture", function()
 	local World = newWorld("retail")
 	assert(World.Events.ADDON_LOADED == 1 and not World.Events.UNIT_POWER_UPDATE)
 	World:Load()

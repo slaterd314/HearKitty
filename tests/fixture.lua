@@ -1,10 +1,4 @@
-local function loadAddonFile(Path, Globals, Addon)
-	local File = assert(io.open(Path, "rb"))
-	local Source = File:read("*a"):gsub("^\239\187\191", "")
-	File:close()
-	local Chunk = assert(loadstring(Source, "@" .. Path))
-	setfenv(Chunk, Globals)("HearKitty", Addon)
-end
+local TestFiles = dofile("tests/files.lua")
 
 local function widget()
 	return {
@@ -146,7 +140,7 @@ return function(Flavor, Options, SettingsMode)
 		"VgerCore/VgerCore.lua", "Localization.lua", "UIStrings.lua",
 		"HearKittyCompat.lua", "HearKitty.lua", "HearKittyOptions.lua",
 	}) do
-		loadAddonFile(Path, G, Addon)
+		TestFiles.load(Path, G)("HearKitty", Addon)
 	end
 	G.KittyUI_OnLoad()
 

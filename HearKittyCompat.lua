@@ -2,6 +2,8 @@ local _, addon = ...
 local Compat = {}
 addon.Compat = Compat
 
+-- Compares a project constant with the current client ID. Both must be numbers
+-- so an undefined project constant cannot match an undefined client ID.
 local function isProject(Project)
 	return type(Project) == "number" and type(WOW_PROJECT_ID) == "number" and WOW_PROJECT_ID == Project
 end
@@ -35,6 +37,11 @@ local classicTargetEvents = {
 	PLAYER_TARGET_CHANGED = true,
 }
 
+-- Registers an event name on the supplied frame when the client supports it.
+-- Uses C_EventUtils.IsEventValid when available and the per-flavor allowlist
+-- otherwise. Returns true after registration or false if the client is unknown
+-- or the event fails validation. Callers can use the result to track which
+-- events they need to unregister later.
 function Compat.RegisterEvent(Frame, Event)
 	if not Compat.Flavor then return false end
 	local IsEventValid = C_EventUtils and C_EventUtils.IsEventValid
@@ -52,12 +59,20 @@ function Compat.RegisterEvent(Frame, Event)
 	return true
 end
 
+-- Looks up an Enum.PowerType member by name, such as "ComboPoints".
+-- Returns a numeric power ID or nil if the enum or member is missing or the
+-- member is nonnumeric. A numeric ID of zero is a valid result.
 function Compat.PowerType(Name)
 	local PowerTypes = Enum and Enum.PowerType
 	local PowerType = PowerTypes and PowerTypes[Name]
 	if type(PowerType) == "number" then return PowerType end
 end
 
+-- Reports whether a value can safely be inspected and compared. Prefers the
+-- per-value issecretvalue check, then falls back to the client's current
+-- restriction status. If neither API exists, treats values as unreadable on
+-- Retail and Forever and as readable elsewhere. Callers check the type and
+-- contents separately after this guard.
 function Compat.IsReadable(Value)
 	if issecretvalue then return not issecretvalue(Value) end
 	local HasSecretRestrictions = C_Secrets and C_Secrets.HasSecretRestrictions
@@ -65,6 +80,13 @@ function Compat.IsReadable(Value)
 	return Compat.Flavor ~= "retail" and Compat.Flavor ~= "forever"
 end
 
+-- Uses an explicit numeric power ID and a count reader that returns a count or
+-- nil plus a reason. Checks the available secret-power predicates before
+-- reading either value, then checks each result before inspecting it.
+-- Returns an integer count from zero through the cap and a positive, finite
+-- integer cap. On failure returns nil, nil, and one of "unsupported" for
+-- missing inputs, "restricted" for secret data, "invalid" for malformed or
+-- out-of-range values, or the reason supplied by the count reader.
 local function readSample(PowerType, ReadCount)
 	if not PowerType or not UnitPowerMax or not ReadCount then return nil, nil, "unsupported" end
 	local ShouldPowerBeSecret = C_Secrets and C_Secrets.ShouldUnitPowerBeSecret
@@ -86,14 +108,23 @@ local function readSample(PowerType, ReadCount)
 	return Count, Cap
 end
 
+-- Reads the player's current count for an explicit power ID. readSample calls
+-- this adapter after checking restrictions and validates the returned count.
 local function readPlayerPower(PowerType)
 	return UnitPower("player", PowerType)
 end
 
+-- Reads a player-scoped resource named in Enum.PowerType through UnitPower
+-- and UnitPowerMax. Returns count and cap on success or nil, nil, and the
+-- shared sample failure reason. A readable zero count is a valid sample.
 function Compat.ReadPower(Name)
 	return readSample(Compat.PowerType(Name), UnitPower and readPlayerPower)
 end
 
+-- Reads the player's combo points on the current target. Returns the count on
+-- success, or nil and a reason. An unreadable target check yields "restricted",
+-- an absent target yields "no-target", and an error from GetComboPoints yields
+-- "unavailable". The sample reader checks the count itself for restrictions.
 local function readTargetComboPoints()
 	local Exists = UnitExists("target")
 	if not Compat.IsReadable(Exists) then return nil, "restricted" end
@@ -104,6 +135,10 @@ local function readTargetComboPoints()
 	return Count
 end
 
+-- Reads target-bound combo points with GetComboPoints and pairs them with the
+-- player's ComboPoints cap from UnitPowerMax. Returns count and cap on success
+-- or nil, nil, and a reason. Missing UnitExists or GetComboPoints yields
+-- "unsupported". A valid target with zero points can return zero.
 function Compat.ReadTargetComboPoints()
 	local ReadCount = UnitExists and GetComboPoints and readTargetComboPoints
 	return readSample(Compat.PowerType("ComboPoints"), ReadCount)
@@ -125,6 +160,10 @@ local retailTrackers = {
 }
 local mistsTrackers = { PALADIN = holyPower, MONK = chi, WARLOCK = soulShards }
 
+-- Resolves the active player specialization index to a numeric specialization
+-- ID. Prefers the namespaced APIs and falls back to the corresponding legacy
+-- globals. Returns nil when either API is missing, the index is unreadable,
+-- nonnumeric, or less than one, or the resulting ID is unreadable or nonnumeric.
 local function playerSpec()
 	local API = C_SpecializationInfo
 	local GetSpec = API and API.GetSpecialization or GetSpecialization
@@ -136,6 +175,14 @@ local function playerSpec()
 	if Compat.IsReadable(ID) and type(ID) == "number" then return ID end
 end
 
+-- Chooses a resource descriptor for the player's client, class, and form.
+-- Rogues and cat-form Druids use player-scoped combo points on Retail and
+-- target-bound combo points on the other known flavors. Retail and Mists also
+-- use the class-specific resource tables above. A candidate must have a power
+-- enum and meet any specialization, level, and timer requirements. Target-bound
+-- tracking needs the timer to combine target and power updates in one sample.
+-- Returns the shared descriptor, which callers compare by identity, or nil
+-- when tracking is unavailable or the player is ineligible.
 function Compat.SelectTracker()
 	local flavor = Compat.Flavor
 	if not flavor or not UnitClass then return end
@@ -163,16 +210,26 @@ function Compat.SelectTracker()
 	return Tracker
 end
 
+-- Samples a descriptor returned by SelectTracker. Target-bound descriptors use
+-- the current-target combo reader and all others use the named player resource.
+-- Passes through count and cap on success or nil, nil, and the reader's reason.
 function Compat.ReadTracker(Tracker)
 	if Tracker.TargetBound then return Compat.ReadTargetComboPoints() end
 	return Compat.ReadPower(Tracker.Power)
 end
 
+-- Checks whether the client exposes both the active PvP match-state API and a
+-- StartUp enum value. A truthy result lets the caller attempt to subscribe to
+-- match-state changes through RegisterEvent.
 function Compat.HasPreparationSignal()
 	local States = Enum and Enum.PvPMatchState
 	return C_PvP and C_PvP.GetActiveMatchState and States and States.StartUp ~= nil
 end
 
+-- Returns true when the readable numeric PvP state is Waiting or StartUp.
+-- The gameplay caller uses this result to suspend resource sampling during
+-- preparation. Returns false when the signal is unavailable, the state is
+-- unreadable or nonnumeric, or the match is in any other state.
 function Compat.IsPreparingForPvp()
 	if not Compat.HasPreparationSignal() then return false end
 	local State = C_PvP.GetActiveMatchState()
