@@ -6,31 +6,29 @@
 -- Main non-UI code
 ------------------------------------------------------------
 
+local addonName, addon = ...
+local Compat = addon.Compat
+
 HearKittyVersion = 1.1203
 
 -- Hear Kitty requires this version of VgerCore:
 local KittyVgerCoreVersionRequired = 1.21
 
--- Timer
-local KittyLoadTime = GetTime()
-local KittyTimerCountdown = 0
-
--- Other
-local KittyEverHadBuffCharges = false
-local KittyEverHadHolyPowerCharges = false
-local KittyEverHadChi = false
-local KittyThisResourceDecays = false -- Does this resource decay over time?  (For example, Holy Power.  Not counting expiring buffs.)
-local KittyLastSoundPlayed = 0
-local KittyQueueActive = false
-local KittySoundOnTimer = nil
-local KittyRequeuesOnTimer = 0
-local KittyIsInArenaPreparation = false
-local KittyIsFirstBuffChange = true
-local KittyLastComboPoints = 0 -- not to be confused with KittyLastSoundPlayed
+local playback
+local PlayOneSound
 
 -- Sound packs (the default sound pack is actually registered later in the file)
 local KittySoundPacks = { }
 KittyDefaultSoundPackInternalName = "Default"
+
+local defaultOptions = {
+	Enabled = true,
+	SoundPack = KittyDefaultSoundPackInternalName,
+	Channel = "Master",
+	DoubleCrits = true,
+	OnlyPlay5 = false,
+}
+local soundChannels = { Master = true, SFX = true, Music = true, Ambience = true }
 
 local KittyDefaultSoundPack =
 {
@@ -80,48 +78,160 @@ local KittyDefaultSoundPack =
 -- Hear Kitty events
 ------------------------------------------------------------
 
--- Called when an event that Hear Kitty cares about is fired.
-function KittyOnEvent(self, Event, arg1, arg2)
-	local PetHasInterestingBuffs
-	if VgerCore.IsCataclysm then
-		local _, Class = UnitClass("player")
-		if Class == "DEATHKNIGHT" then PetHasInterestingBuffs = true end
+local activeTracker
+local targetSamplePending
+local gameplay = { Generation = 0 }
+
+function addon.InvalidateResource()
+	gameplay.Generation = gameplay.Generation + 1
+	gameplay.Tracker = nil
+	gameplay.Count = nil
+	gameplay.Cap = nil
+	if playback and playback.Generation then KittyStopTimer() end
+end
+
+function addon.SettingsChanged()
+	KittyStopTimer()
+end
+
+function addon.OnResourceSample(Tracker, Count, Cap)
+	if Count == nil then
+		if gameplay.Tracker then addon.InvalidateResource() end
+		return
+	end
+	if gameplay.Tracker ~= Tracker or gameplay.Cap ~= Cap then
+		addon.InvalidateResource()
+		gameplay.Tracker, gameplay.Count, gameplay.Cap = Tracker, Count, Cap
+		return
+	end
+	if Count == gameplay.Count then return end
+	if Tracker.SuppressZero and Count == 0 then
+		KittyStopTimer()
+		return
 	end
 
-	if Event == "UNIT_POWER_UPDATE" and (arg1 == "player") and arg2 == "COMBO_POINTS" then
-		KittyOnComboPointsChange(arg1)
-	elseif Event == "UNIT_POWER_UPDATE" and arg1 == "player" then
-		if arg2 == "MANA" then
-			-- Very common case that we want to ignore
-			local ignore
-		elseif arg2 == "HOLY_POWER" then
-			KittyOnHolyPowerChange()
-		elseif arg2 == "CHI" then
-			KittyOnChiChange()
-		elseif arg2 == "MAELSTROM" then
-			KittyOnMaelstromChange()
-		elseif arg2 == "SOUL_SHARDS" then
-			KittyOnSoulShardsChange()
-		elseif arg2 == "INSANITY" then
-			KittyOnInsanityChange()
-		elseif arg2 == "LUNAR_POWER" then
-			KittyOnAstralPowerChange()
-		elseif arg2 == "ARCANE_CHARGES" then
-			KittyOnArcaneChargesChange()
-		elseif arg2 == "ESSENCE" then
-			KittyOnEssenceChange()
+	local Previous = gameplay.Count
+	gameplay.Count = Count
+	if KittyOptions.Enabled and addon.OnResourceTransition then
+		addon.OnResourceTransition(Tracker, Previous, Count, Cap, gameplay.Generation)
+	end
+end
+
+function addon.OnResourceTransition(Tracker, Previous, Count, Cap, Generation)
+	if not addon.PlayGameplayTones then return end
+	if Count < Previous then KittyStopTimer() end
+
+	if KittyOptions.OnlyPlay5 then
+		if Count == 0 or Count == Cap then addon.PlayGameplayTones(Count, Count, Cap, Generation) end
+	elseif not KittyOptions.DoubleCrits then
+		addon.PlayGameplayTones(Count, Count, Cap, Generation)
+	elseif Count > Previous then
+		addon.PlayGameplayTones(Previous + 1, Count, Cap, Generation, KittyGetSoundDelay())
+	elseif not Tracker.Decays then
+		addon.PlayGameplayTones(0, Count, Cap, Generation, KittyGetSoundDelay(true))
+	elseif Count == 0 or Previous - Count ~= 1 or InCombatLockdown() then
+		addon.PlayGameplayTones(Count, Count, Cap, Generation)
+	end
+end
+
+function addon.ReadActiveResource()
+	if not activeTracker then return nil, nil, "unsupported" end
+	if Compat.SelectTracker() ~= activeTracker then return nil, nil, "context-changed" end
+	if Compat.IsPreparingForPvp() then return nil, nil, "pvp-preparation" end
+	return Compat.ReadTracker(activeTracker)
+end
+
+local function SampleResource()
+	if not activeTracker or not addon.OnResourceSample then return end
+	local Count, Cap, Reason = addon.ReadActiveResource()
+	if KittyDebug then
+		local Sample = Reason or (Count .. "/" .. Cap)
+		VgerCore.Message(activeTracker.Token .. ": " .. Sample)
+	end
+	addon.OnResourceSample(activeTracker, Count, Cap)
+end
+
+local function ScheduleSample()
+	if not activeTracker then return end
+	if not activeTracker.TargetBound then
+		SampleResource()
+	elseif not targetSamplePending then
+		-- Process target and power notifications from the same frame together.
+		targetSamplePending = true
+		C_Timer.After(0, function()
+			targetSamplePending = false
+			if activeTracker and activeTracker.TargetBound then SampleResource() end
+		end)
+	end
+end
+
+local trackerEvents = {}
+
+local function RegisterTrackerEvent(Frame, Event)
+	if Compat.RegisterEvent(Frame, Event) then trackerEvents[#trackerEvents + 1] = Event end
+end
+
+local function RefreshTracker(Frame, Reset)
+	local Tracker = Compat.SelectTracker()
+	if activeTracker ~= Tracker then
+		for _, Event in ipairs(trackerEvents) do Frame:UnregisterEvent(Event) end
+		trackerEvents = {}
+		activeTracker = Tracker
+		if Tracker then
+			RegisterTrackerEvent(Frame, "UNIT_POWER_UPDATE")
+			RegisterTrackerEvent(Frame, "UNIT_POWER_FREQUENT")
+			RegisterTrackerEvent(Frame, "UNIT_MAXPOWER")
+			RegisterTrackerEvent(Frame, "PLAYER_REGEN_DISABLED")
+			RegisterTrackerEvent(Frame, "PLAYER_REGEN_ENABLED")
+			if Compat.HasPreparationSignal() then RegisterTrackerEvent(Frame, "PVP_MATCH_STATE_CHANGED") end
+			if Tracker.TargetBound then
+				RegisterTrackerEvent(Frame, "PLAYER_TARGET_CHANGED")
+				RegisterTrackerEvent(Frame, "COMBO_TARGET_CHANGED")
+			end
 		end
-	elseif Event == "UNIT_AURA" and (arg1 == "player" or (PetHasInterestingBuffs and arg1 == "pet")) then
-		KittyOnBuffsChange()
+		Reset = true
+	end
+	if Reset then addon.InvalidateResource() end
+	ScheduleSample()
+end
+
+-- Called when an event that Hear Kitty cares about is fired.
+function KittyOnEvent(self, Event, arg1, arg2)
+	if Event == "ADDON_LOADED" then
+		if arg1 == addonName then KittyInitialize() end
+		return
+	end
+	if not addon.initialized then return end
+	if Event == "SETTINGS_LOADED" then
+		if addon.InitializeSettings() then self:UnregisterEvent(Event) end
+		return
+	end
+
+	if Event == "UNIT_POWER_UPDATE" or Event == "UNIT_POWER_FREQUENT" or Event == "UNIT_MAXPOWER" then
+		if activeTracker and Compat.IsReadable(arg1) and Compat.IsReadable(arg2)
+			and arg1 == "player" and arg2 == activeTracker.Token then
+			ScheduleSample()
+		end
+	elseif Event == "PLAYER_ENTERING_WORLD" or Event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then
+		RefreshTracker(self, true)
 	elseif Event == "PLAYER_SPECIALIZATION_CHANGED" then
-		KittyOnSpecChange()
-	elseif Event == "VARIABLES_LOADED" then
-		KittyInitialize()
+		if Compat.IsReadable(arg1) and arg1 == "player" then RefreshTracker(self, true) end
+	elseif Event == "UPDATE_SHAPESHIFT_FORM" or Event == "PLAYER_LEVEL_UP" then
+		RefreshTracker(self, false)
+	elseif Event == "PLAYER_TARGET_CHANGED" then
+		if activeTracker and activeTracker.TargetBound then
+			addon.InvalidateResource()
+			ScheduleSample()
+		end
+	elseif Event == "COMBO_TARGET_CHANGED" or Event == "PLAYER_REGEN_DISABLED"
+		or Event == "PLAYER_REGEN_ENABLED" or Event == "PVP_MATCH_STATE_CHANGED" then
+		ScheduleSample()
 	end
 end
 
 -- Initializes Hear Kitty after all saved variables have been loaded.
 function KittyInitialize()
+	if addon.initialized then return end
 
 	-- Check the current version of VgerCore.
 	if (not VgerCore) or (not VgerCore.Version) or (VgerCore.Version < KittyVgerCoreVersionRequired) then
@@ -136,422 +246,85 @@ function KittyInitialize()
 	-- If they don't have any options set yet (no saved variable), reset them.  If they upgraded
 	-- from a previous version and are missing one or more options, fill them in with defaults.
 	KittyFillMissingOptions()
-
-end
-
--- When the player's spec changes, reset some of what we know about the character.
-function KittyOnSpecChange()
-	KittyLastSoundPlayed = 0
-	KittyStopTimer()
-end
-
--- Called whenever the player's buffs change.
-function KittyOnBuffsChange()
-	-- Look for stacks of the various buffs we care about.
-	local BuffCharges, _
-	local _, Class = UnitClass("player")
-	local Spec
-	if GetSpecialization then Spec = GetSpecialization() end
-
-	-- Check for the Preparation and Arena Preparation buffs.
-	KittyIsInArenaPreparation = false
-	BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 44521) -- Preparation
-	if BuffCharges ~= nil then -- BuffCharges will be 0 when the buff exists and nil when it isn't
-		KittyIsInArenaPreparation = true
-	else
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 32727) -- Arena Preparation
-		if BuffCharges ~= nil then
-			KittyIsInArenaPreparation = true
-		end
-	end
-	BuffCharges = nil -- otherwise we'll skip checks for the real buffs
-
-	-- Frost mages' Icicles, only with Glacial Spike talent
-	if BuffCharges == nil and VgerCore.IsMainline and Class == "MAGE" and Spec == 3 then
-		local _, _, _, HasGlacialSpike = GetTalentInfo(7, 3, 1) -- Row 7, Column 3, Primary (1) spec (surprisingly, this still works in 10.0 where it's no longer in that position)
-		if HasGlacialSpike then
-			BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 205473)
-			if BuffCharges then
-				KittyThisResourceDecays = true
-				KittyCurrentMaxStacks = 5
-			end
-		end
+	addon.initialized = true
+	if addon.InitializeSettings and not addon.InitializeSettings()
+		and C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("SETTINGS_LOADED") then
+		KittyCoreFrame:RegisterEvent("SETTINGS_LOADED")
 	end
 
-	-- Fire mages' Blessing of the Sun King talent
-	if BuffCharges == nil and VgerCore.IsMainline and Class == "MAGE" and Spec == 2 then
-		local Blessings = KittyAuraStacks("player", "PLAYER HELPFUL", 383883)
-		if Blessings then
-			-- The eighth and final stack is actually a separate buff.
-			Blessings = 8
-		else
-			Blessings = KittyAuraStacks("player", "PLAYER HELPFUL", 383882)
-		end
-		-- Count 5 tones from 4 to 8 stacks
-		if Blessings and Blessings > 3 then
-			KittyThisResourceDecays = false
-			BuffCharges = Blessings - 3
-			KittyCurrentMaxStacks = 5
-		end
+	KittyCoreFrame:UnregisterEvent("ADDON_LOADED")
+	for _, Event in ipairs({
+		"PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "UPDATE_SHAPESHIFT_FORM",
+		"PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
+	}) do
+		Compat.RegisterEvent(KittyCoreFrame, Event)
 	end
 
-	-- Enhancement shamans' Maelstrom Weapon
-	if BuffCharges == nil and VgerCore.IsMainline and Class == "SHAMAN" and Spec == 2 then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 344179)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			-- In 9.0.2, Maelstrom Weapon worked similarly to Anticipation combo points: it stacks up to 10, but you only spend up to 5.
-			-- KittyCurrentMaxStacks = 5
-			-- As of 11.0, you should never spend before 5, 8 is the recommended minimum, and 10 is the ideal max.
-			KittyCurrentMaxStacks = 3
-			if BuffCharges < 5 then
-				BuffCharges = 0
-			elseif BuffCharges < 8 then
-				BuffCharges = 1
-			elseif BuffCharges < 10 then
-				BuffCharges = 2
-			else
-				BuffCharges = 3
-			end
-		end
-	elseif BuffCharges == nil and (VgerCore.IsWrath or VgerCore.IsCataclysm) and Class == "SHAMAN" then
-		-- Maelstrom Weapon (enhancement)
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 53817)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		else
-			-- Lightning Shield (elemental)
-			BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 324)
-			if BuffCharges then
-				-- If we've never had more than 3 stacks of Lightning Shield due to the Rolling Thunder talent,
-				-- we should ignore all stacks of Lightning Shield less than 5.
-				if BuffCharges < 5 and not KittyEverHadRollingThunderCharges then
-					BuffCharges = nil
-				else
-					if BuffCharges < 5 then
-						BuffCharges = nil
-					else
-						BuffCharges = BuffCharges - 4
-					end
-					KittyThisResourceDecays = true -- when hit!
-					KittyCurrentMaxStacks = 5
-					KittyEverHadRollingThunderCharges = true
-				end
-			end
-		end
-	end
-
-	-- Mistweaver Monk: Teachings of the Monastery
-	if BuffCharges == nil and Class == "MONK" and Spec == 2 then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 202090)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			-- Prior to 11.0 / The War Within this was 3 stacks.
-			KittyCurrentMaxStacks = 4
-		end
-	end
-
-	-- Unholy death knight: Shadow Infusion (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "DEATHKNIGHT" then
-		BuffCharges = KittyAuraStacks("pet", "PLAYER HELPFUL", 91342)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- Discipline priest: Evangelism (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "PRIEST" then
-		-- Evangelism is 81661. Dark Evangelism is 87118 but is for shadow priests which
-		-- already have shadow orbs to track, so we ignore Dark Evangelism.
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 81661)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- Shadow priest: Shadow Orb (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "PRIEST" then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 77487)
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 3
-		end
-	end
-
-	-- Marksmanship hunter: Ready, Set, Aim and Fire! (Classic)
-	if BuffCharges == nil and VgerCore.IsCataclysm and Class == "HUNTER" then
-		BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 82926)
-		if BuffCharges then
-			-- Five stacks is a different buff, Fire!
-			BuffCharges = 5
-		else
-			-- One through four is Ready, Set, Aim.
-			BuffCharges = KittyAuraStacks("player", "PLAYER HELPFUL", 82925)
-		end
-		if BuffCharges then
-			KittyThisResourceDecays = false
-			KittyCurrentMaxStacks = 5
-		end
-	end
-
-	-- If we didn't find any buffs, it's possible that we've already had a buff before and it's worn off.
-	if BuffCharges == nil then BuffCharges = 0 end
-
-	if (BuffCharges > 0 or KittyEverHadBuffCharges) and (BuffCharges ~= KittyLastSoundPlayed) then
-		-- Buff charges may have changed.  Play the new sound effect.
-		-- (No-op if the number actually hasn't changed.)
-		KittyComboSound(BuffCharges)
-		KittyEverHadBuffCharges = BuffCharges > 0
-	end
-
-end
-
-function KittyOnHolyPowerChange()
-	if UnitLevel("player") < 2 then return end -- Can't spend holy power before level 2, so don't play any sounds.
-	local HolyPowerCharges = UnitPower("player", Enum.PowerType.HolyPower)
-	if (HolyPowerCharges > 0 or KittyEverHadHolyPowerCharges) and (HolyPowerCharges ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.HolyPower)
-		KittyThisResourceDecays = true
-		KittyComboSound(HolyPowerCharges)
-		KittyEverHadHolyPowerCharges = true
-	end
-end
-
-function KittyOnChiChange()
-	if UnitLevel("player") < 3 then return end -- Can't spend chi before level 3, so don't play any sounds.
-	local Chi = UnitPower("player", Enum.PowerType.Chi)
-	if (Chi > 0 or KittyEverHadChi) and (Chi ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.Chi) -- usually 4, but can be 5 with the talent Ascension
-		KittyThisResourceDecays = true
-		KittyComboSound(Chi)
-		KittyEverHadChi = true
-	end
-end
-
-function KittyOnSoulShardsChange()
-	local SoulShards = UnitPower("player", Enum.PowerType.SoulShards)
-	if SoulShards ~= KittyLastSoundPlayed then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.SoulShards)
-		KittyThisResourceDecays = true
-		KittyComboSound(SoulShards)
-	end
-end
-
-function KittyOnArcaneChargesChange()
-	local ArcaneCharges = UnitPower("player", Enum.PowerType.ArcaneCharges)
-	if ArcaneCharges ~= KittyLastSoundPlayed then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.ArcaneCharges)
-		KittyThisResourceDecays = true
-		KittyComboSound(ArcaneCharges)
-	end
-end
-
-function KittyOnMaelstromChange()
-	local Maelstrom = UnitPower("player", Enum.PowerType.Maelstrom)
-	if issecretvalue and issecretvalue(Maelstrom) then return end
-
-	if GetSpecialization and GetSpecialization() == 1 then
-		-- Elemental
-		if Maelstrom >= 60 then -- Earth Shock and Earthquake available
-			Maelstrom = 5
-		elseif Maelstrom >= 50 then
-			Maelstrom = 4
-		elseif Maelstrom >= 40 then
-			Maelstrom = 3
-		elseif Maelstrom >= 30 then
-			Maelstrom = 2
-		elseif Maelstrom >= 20 then
-			Maelstrom = 1
-		else
-			Maelstrom = 0
-		end
-	end
-
-	if (Maelstrom ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = 5
-		KittyThisResourceDecays = true
-		KittyComboSound(Maelstrom)
-	end
-end
-
-function KittyOnInsanityChange()
-	-- If the player is in Voidform, only play tones for when Insanity reaches 0.  Otherwise, it's spammy and annoying.
-	local Insanity = UnitPower("player", Enum.PowerType.Insanity)
-	if issecretvalue and issecretvalue(Insanity) then return end
-	if Insanity > 0 and KittyAuraStacks("player", "PLAYER HELPFUL", 194249) ~= nil then return end
-
-	if Insanity >= 100 then
-		Insanity = 5
-	elseif Insanity >= 70 then -- 70 is the trigger for Legacy of the Void
-		Insanity = 4
-	elseif Insanity >= 50 then
-		Insanity = 3
-	elseif Insanity >= 30 then
-		Insanity = 2
-	elseif Insanity >= 7 then
-		Insanity = 1
-	else
-		Insanity = 0
-	end
-
-	if (Insanity ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = 5
-		KittyThisResourceDecays = true
-		KittyComboSound(Insanity)
-	end
-end
-
-function KittyOnAstralPowerChange()
-	local AstralPower = UnitPower("player", Enum.PowerType.AstralPower)
-	if issecretvalue and issecretvalue(AstralPower) then return end
-
-	-- Druids do not need Astral Power change sounds unless in Balance spec. Astral power updates started firing in 11.0 for non-balance specs when using the Elune's Chosen hero class or the Convoke the Spirits talent.
-	-- Also, ignore astral power changes when in cat form in any spec, since we can only track one resource at a time.
-	local _, Class = UnitClass("player")
-	if Class ~= "DRUID" or not GetSpecialization or GetSpecialization() ~= 1 or GetShapeshiftFormID() == 1 then return end
-
-	-- Get the relevant talent and Eclipse states.
-	local _, _, _, SoulOfTheForestSelected = GetTalentInfo(5, 1, 1) -- (surprisingly, this still works in 10.0 where it's no longer in that position)
-	local SolarActive = KittyAuraStacks("player", "PLAYER HELPFUL", 48517) ~= nil
-	local LunarActive = KittyAuraStacks("player", "PLAYER HELPFUL", 48518) ~= nil
-
-	-- Set APGainOffset based on talents and auras, from highest to lowest possible. Considered getting this based on active cast, but didn't want the value jumping around.
-	local APGainOffset
-	if (SolarActive == true and SoulOfTheForestSelected == true) then
-		APGainOffset = 9
-	elseif LunarActive == true then
-		APGainOffset = 8
-	elseif (SolarActive == true and SoulOfTheForestSelected == false) then
-		APGainOffset = 6
-	else
-		APGainOffset = 0 -- We shouldn't see this, but if we can't work out the offset, just use the whole value
-	end
-
-	-- Play a tone before hitting each multiple of 30AP (Starsurge), and when our next cast will cap us
-	if AstralPower >= 100 - APGainOffset then
-		AstralPower = 5
-	elseif AstralPower >= 90 - APGainOffset then
-		AstralPower = 4
-	elseif AstralPower >= 60 - APGainOffset then
-		AstralPower = 3
-	--[[ elseif AstralPower >= 50 - APGainOffset then
-		AstralPower = 2 ]]-- Uncomment for a tone when Starfall (50AP) is up.
-	elseif AstralPower >= 30 - APGainOffset then
-		AstralPower = 1
-	else
-		AstralPower = 0
-	end
-
-	if (AstralPower ~= KittyLastSoundPlayed) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = 5
-		KittyThisResourceDecays = true
-		KittyComboSound(AstralPower)
-	end
-end
-
-function KittyOnComboPointsChange(Unit)
-	-- Ignore combo point changes for druids not in cat form, such as when combo points decay after leaving cat form, or when the Convoke the Spirits uses cat form abilities in other forms.
-	local _, Class = UnitClass("player")
-	if Class == "DRUID" and GetShapeshiftFormID() ~= 1 then return end
-
-	local ComboPoints = UnitPower(Unit, Enum.PowerType.ComboPoints)
-	if KittyDebug then VgerCore.Message("KITTYONCOMBOPOINTSCHANGE with Previous: " .. KittyLastComboPoints .. ", now: " .. ComboPoints .. ", last sound: " .. KittyLastSoundPlayed) end
-	if (ComboPoints ~= KittyLastComboPoints) then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax(Unit, Enum.PowerType.ComboPoints)
-		VgerCore.Assert(KittyCurrentMaxStacks ~= nil and KittyCurrentMaxStacks > 0, "Hear Kitty: UnitPowerMax for combo points failed")
-		KittyThisResourceDecays = true
-		if KittyCurrentMaxStacks == 10 then
-			 -- Rogue talent Anticipation allows up to 5 (was 3 before 7.1.5) spare combo points but only 5 at a time; Secret/Deeper Strategem allows 6 full combo points.
-			KittyCurrentMaxStacks = 5
-			if KittyLastComboPoints > 5 and ComboPoints == KittyLastComboPoints - 5 then
-				-- They previously had some Anticipation charges stored up, and they just got converted to combo points.  Play the zero sound.
-				if KittyDebug then VgerCore.Message("Combo points just converted to Anticipation charges") end
-				 -- Override these so we'll start from 0 and then play up to the current total
-				KittyThisResourceDecays = false
-				KittyLastSoundPlayed = 10
-			end
-		end
-		KittyLastComboPoints = ComboPoints
-		KittyComboSound(ComboPoints)
-	end
-end
-
-function KittyOnEssenceChange()
-	local Essence = UnitPower("player", Enum.PowerType.Essence)
-	if Essence > 0 and Essence ~= KittyLastSoundPlayed then
-		-- (No-op if the number actually hasn't changed.)
-		KittyCurrentMaxStacks = UnitPowerMax("player", Enum.PowerType.Essence)
-		KittyThisResourceDecays = true
-		KittyComboSound(Essence)
-	end
 end
 
 -- Handles timer updates.  Called once per video frame.
 function KittyOnUpdate(self, Elapsed)
-	KittyTimerCountdown = KittyTimerCountdown - Elapsed
-	if KittyTimerCountdown <= 0 then
-		-- Was there a sound on the timer?  If not, then the timer can now be shut off.
-		if KittySoundOnTimer == nil then
+	local Sequence = playback
+	if not Sequence then return end
+	Sequence.Remaining = Sequence.Remaining - Elapsed
+	if Sequence.Remaining > 0 then return end
+	if not Sequence.Next then
+		KittyStopTimer()
+		return
+	end
+
+	if Sequence.Generation then
+		if Sequence.Generation ~= gameplay.Generation or not KittyOptions.Enabled then
 			KittyStopTimer()
 			return
 		end
-		-- Play this sound effect.
-		KittyPlayOneSound(KittySoundOnTimer)
-		-- Then, queue the next sound if there is one, or queue the "sounds are done" timer.
-		KittyTimerCountdown = KittyTimerCountdown + KittyGetSoundDelay()
-		if KittyRequeuesOnTimer > 0 then
-			KittySoundOnTimer = KittySoundOnTimer + 1
-			KittyRequeuesOnTimer = KittyRequeuesOnTimer - 1
-		else
-			KittySoundOnTimer = nil
+		if targetSamplePending then return end
+		local Count, Cap = addon.ReadActiveResource()
+		if Count == nil or Cap ~= Sequence.Cap then
+			addon.InvalidateResource()
+			return
+		end
+		if Count < Sequence.Next then
+			KittyStopTimer()
+			return
 		end
 	end
+	PlayOneSound(Sequence.Next, Sequence.Cap, Sequence.SoundPack, Sequence.Channel)
+	Sequence.Next = Sequence.Next < Sequence.Last and Sequence.Next + 1 or nil
+	Sequence.Remaining = Sequence.Delay
 end
 
 ------------------------------------------------------------
 -- Hear Kitty methods
 ------------------------------------------------------------
 
--- Resets all Hear Kitty options.  Used to set the saved variable to a default state.
+local function SetOption(Key, Value)
+	if KittyOptions[Key] == Value then return end
+	KittyOptions[Key] = Value
+	if addon.SettingsChanged then addon.SettingsChanged(Key) end
+end
+
+-- Resets Hear Kitty's known options to their defaults.
 function KittyResetOptions()
-	KittyOptions = nil
-	KittyFillMissingOptions()
+	if type(KittyOptions) ~= "table" then KittyOptions = {} end
+	for key, value in pairs(defaultOptions) do
+		SetOption(key, value)
+	end
 end
 
 -- Adds default values for any Hear Kitty options that are missing.  This can happen after an upgrade.
 function KittyFillMissingOptions()
-	if not KittyOptions then KittyOptions = {} end
-
-	if KittyOptions.Enabled == nil then KittyOptions.Enabled = true end
-	if KittyOptions.SoundPack == nil then KittyOptions.SoundPack = KittyDefaultSoundPackInternalName end
-	if KittyOptions.Channel == nil then KittyOptions.Channel = "Master" end
-	if KittyOptions.DoubleCrits == nil then KittyOptions.DoubleCrits = true end
-	if KittyOptions.OnlyPlay5 == nil then KittyOptions.OnlyPlay5 = false end
+	if type(KittyOptions) ~= "table" then KittyOptions = {} end
+	for key, default in pairs(defaultOptions) do
+		if type(KittyOptions[key]) ~= type(default) then KittyOptions[key] = default end
+	end
+	if KittyOptions.SoundPack == "" then KittyOptions.SoundPack = defaultOptions.SoundPack end
+	if not soundChannels[KittyOptions.Channel] then KittyOptions.Channel = defaultOptions.Channel end
 end
 
--- Starts the timer counting down from a specified duration.
-function KittyStartTimer(Duration)
-	KittyQueueActive = true
-	KittyTimerCountdown = Duration
-	KittyCoreFrame:SetScript("OnUpdate", KittyOnUpdate)
-end
-
--- Immediately stops the timer from firing.  Does not clear any other state information.
+-- Cancels pending playback without affecting the resource baseline.
 function KittyStopTimer()
-	KittyQueueActive = false
-	KittyTimerCountdown = nil
-	KittySoundOnTimer = nil
+	playback = nil
 	KittyCoreFrame:SetScript("OnUpdate", nil)
 end
 
@@ -574,14 +347,14 @@ end
 -- Enables or disables Hear Kitty sound effects.
 function KittyEnable(Enabled)
 	VgerCore.Assert(Enabled == true or Enabled == false, "New value should be true or false.")
-	KittyOptions.Enabled = Enabled
+	SetOption("Enabled", Enabled)
 	KittyStopTimer()
 end
 
 -- Sets the channel that Hear Kitty sound effects play through.
 function KittySetSoundChannel(Channel)
-	VgerCore.Assert(Channel ~= nil, "Usage: KittySetSoundChannel(\"Channel\"), where Channel can be Master, SFX, Music, or Ambience.")
-	KittyOptions.Channel = Channel
+	if not soundChannels[Channel] then return end
+	SetOption("Channel", Channel)
 end
 
 -- Prints a message stating whether or not Hear Kitty is enabled.
@@ -596,152 +369,76 @@ end
 -- Enables or disables double crit sounds.
 function KittyEnableDoubleCrits(Double)
 	VgerCore.Assert(Double == true or Double == false, "New value should be true or false.")
-	KittyOptions.DoubleCrits = Double
+	SetOption("DoubleCrits", Double)
 end
 
 -- Enables or disables "only play 5" mode.
 function KittyEnableOnlyPlay5(OnlyPlay5)
 	VgerCore.Assert(OnlyPlay5 == true or OnlyPlay5 == false, "New value should be true or false.")
-	KittyOptions.OnlyPlay5 = OnlyPlay5
-end
-
--- Plays the appropriate sound effect for when the number of combo points changes.
--- This method does not check if sounds are currently enabled.
-function KittyComboSound(ComboPoints)
-	if KittyDebug then VgerCore.Message("KITTYCOMBOSOUND(" .. ComboPoints .. ") out of " .. KittyCurrentMaxStacks .. " and last sound " .. KittyLastSoundPlayed) end
-	if ComboPoints < 0 then ComboPoints = 0 elseif ComboPoints > KittyCurrentMaxStacks then ComboPoints = KittyCurrentMaxStacks end
-	-- Don't replay the same sound we played last.
-	if ComboPoints == KittyLastSoundPlayed then
-		if KittyDebug then VgerCore.Message("Bailing out because we just played sound #" .. ComboPoints) end
-		return
-	end
-
-	-- Ignore the very first buff event that happens within 30 seconds, so we don't play a bunch of sounds right when logging in if you happen to have a bunch of Lightning
-	-- Shield stacks saved up, for example.
-	if KittyIsFirstBuffChange then
-		KittyIsFirstBuffChange = nil
-		if GetTime() < (KittyLoadTime + 30) then
-			KittyLastSoundPlayed = ComboPoints
-			if KittyDebug then VgerCore.Message("Bailing out because we just started") end
-			return
-		end
-	end
-
-	-- If they have the double crits option disabled, this is all very easy.  Never queue.
-	-- (Enabling "only play 5" forces double crits off.)
-	if KittyOptions.DoubleCrits == false or KittyOptions.OnlyPlay5 then
-		if (not KittyOptions.OnlyPlay5) or ComboPoints == 0 or ComboPoints == KittyCurrentMaxStacks then
-			KittyPlayOneSound(ComboPoints)
-		end
-		KittyLastSoundPlayed = ComboPoints
-		if KittyDebug then VgerCore.Message("Bailing out due to options") end
-		return
-	end
-
-	-- What we do next depends on whether we've increased or decreased combo points.
-	if ComboPoints < KittyLastSoundPlayed then
-		-- If the number of combo points has decreased, then they must have spent some.  Play the zero
-		-- sound effect.  Then, if they have more than zero, they must have also gained some, so queue
-		-- additional sounds.
-		KittyStopTimer()
-		if KittyThisResourceDecays then
-			-- Special case for Holy Power and Chi (resources that decay over time)
-			if ComboPoints > 0 and KittyLastSoundPlayed - ComboPoints == 1 and not InCombatLockdown() then
-				-- They lost one of the resource since last time and aren't in combat, so the resource probably just decayed.
-				-- Don't play a sound.
-
-				-- REVIEW: This still isn't perfect for combo points; it's possible to, for example, have 4 combo points, then
-				-- deselect your target, and then have 2 by the time a new target is selected.  UNIT_COMBO_POINTS doesn't
-				-- fire between the 4 and 2, so it appears that the combo points were spent and 2 more were generated.
-				-- Maybe I need to save the unit ID of the target to catch that case.  Needs more investigation.  (As of 6.0)
-				if KittyDebug then VgerCore.Message("Staying quiet because points decayed to " .. ComboPoints) end
-			else
-				-- They lost more than one of the resource since last time, OR they are now completely
-				-- out of their resource, so play the sound.
-				if KittyDebug then VgerCore.Message("Playing single sound " .. ComboPoints) end
-				KittyPlayOneSound(ComboPoints)
-			end
-		else
-			if KittyDebug then VgerCore.Message("Playing a range from 0 to " .. ComboPoints) end
-			KittyPlaySoundRange(0, ComboPoints, KittyGetSoundDelay(true))
-		end
-	elseif ComboPoints > KittyLastSoundPlayed then
-		-- If the number of combo points increased, play the new range of sounds.  If one's already queued,
-		-- we'll just queue more instead of playing anything immediately.
-		if KittyDebug then VgerCore.Message("Playing a range from " .. (KittyLastSoundPlayed + 1) .. " to " .. ComboPoints) end
-		KittyPlaySoundRange(KittyLastSoundPlayed + 1, ComboPoints)
-	else
-		if KittyDebug then VgerCore.Message("Didn't play anything because new combo points were last sound played") end
-	end
-
-	-- Remember the last number played from this function so we can play the correct sounds next time.
-	KittyLastSoundPlayed = ComboPoints
+	SetOption("OnlyPlay5", OnlyPlay5)
 end
 
 -- Plays a range of sounds, queueing as necessary.  Optionally specifies the duration for the first sound queue;
 -- subsequent sounds will use the standard duration.
-function KittyPlaySoundRange(Start, End, FirstDuration)
-	VgerCore.Assert(Start <= End, "Start should be less than or equal to End.")
-	if Start > End then return end
-
-	-- If there are other sounds waiting in the queue, just add to the queue and don't play anything immediately.
-	if KittyQueueActive then
-		if KittySoundOnTimer then
-			-- There are other actual sounds waiting in the queue.
-			KittyRequeuesOnTimer = End - KittySoundOnTimer
-		else
-			-- There are no sounds waiting in the queue, but we just finished playing the last one.
-			KittySoundOnTimer = Start
-			KittyRequeuesOnTimer = End - Start - 1
-		end
+local function QueueSoundRange(Start, End, Cap, Generation, FirstDuration)
+	if not KittyOptions.Enabled or Start > End then return end
+	if FirstDuration and Generation and playback and playback.Generation == Generation then
+		playback.Next = playback.Next or Start
+		playback.Last = End
 		return
 	end
 
-	-- Play the starting sound.
-	KittyPlayOneSound(Start)
-
-	-- Finally, queue other sounds as necessary.
-	if Start == End then
-		-- We don't need to queue other sounds, but we do need to put "nothing" on the queue so that the next sound
-		-- played still has to wait its turn.
-		KittySoundOnTimer = nil
-		KittyRequeuesOnTimer = 0
-	else
-		KittySoundOnTimer = Start + 1
-		KittyRequeuesOnTimer = End - Start - 1
+	KittyStopTimer()
+	local SoundPack, Channel = KittyCurrentSoundPack(), KittyOptions.Channel
+	PlayOneSound(Start, Cap, SoundPack, Channel)
+	if FirstDuration then
+		playback = {
+			Next = Start < End and Start + 1 or nil,
+			Last = End,
+			Cap = Cap,
+			Generation = Generation,
+			SoundPack = SoundPack,
+			Channel = Channel,
+			Delay = KittyGetSoundDelay(),
+			Remaining = FirstDuration,
+		}
+		KittyCoreFrame:SetScript("OnUpdate", KittyOnUpdate)
 	end
-	if FirstDuration == nil then FirstDuration = KittyGetSoundDelay() end
-	KittyStartTimer(FirstDuration)
 end
 
--- Immediately plays one combo point sound effect.  (Contrast with KittyComboSound.)
--- Pass in EvenIfOff to play the sound effect even if sounds are disabled.
-function KittyPlayOneSound(ComboPoints, EvenIfOff)
-	VgerCore.Assert(KittyCurrentMaxStacks, "KittyCurrentMaxStacks should be set.")
+addon.PlayGameplayTones = QueueSoundRange
 
-	if (not EvenIfOff) and (KittyIsInArenaPreparation or not KittyOptions.Enabled) then return end
+function addon.PlayPreview(Start, End, Cap)
+	QueueSoundRange(Start, End, Cap, nil, Start < End and KittyGetSoundDelay() or nil)
+end
 
+local function SoundPath(SoundPack, Key)
+	local Path = SoundPack[Key]
+	if type(Path) == "string" and Path ~= "" then return Path end
+end
+
+function PlayOneSound(ComboPoints, StackCap, SoundPack, Channel)
 	-- Look in the current sound pack for the appropriate sound to play. If it's not present, see if it's something
 	-- we can guess a decent sound for. If THAT'S not present, just use the sound from the default sound pack.
-	local SoundKey = "Combo" .. KittyCurrentMaxStacks .. "StackSound" .. ComboPoints
-	local Filename = KittyCurrentSoundPack()[SoundKey]
+	local SoundKey = "Combo" .. StackCap .. "StackSound" .. ComboPoints
+	local Filename = SoundPath(SoundPack, SoundKey)
 	if not Filename then
 		-- This sound pack doesn't have a sound defined for this situation. See if we can pick a decent one from the
 		-- basic set of 5-point sounds.
 		local AltSoundKey
-		if KittyCurrentMaxStacks == 3 then
+		if StackCap == 3 then
 			if ComboPoints == 0 then
 				AltSoundKey = "Combo5StackSound0"
 			else
 				AltSoundKey = "Combo5StackSound" .. (ComboPoints + 2)
 			end
-		elseif KittyCurrentMaxStacks == 4 then
+		elseif StackCap == 4 then
 			if ComboPoints < 3 then
 				AltSoundKey = "Combo5StackSound" .. ComboPoints
 			else
 				AltSoundKey = "Combo5StackSound" .. (ComboPoints + 1)
 			end
-		elseif KittyCurrentMaxStacks == 6 then
+		elseif StackCap == 6 then
 			if ComboPoints == 0 then
 				AltSoundKey = "Combo5StackSound0"
 			elseif ComboPoints == 1 then
@@ -749,7 +446,7 @@ function KittyPlayOneSound(ComboPoints, EvenIfOff)
 			else
 				AltSoundKey = "Combo5StackSound" .. (ComboPoints - 1)
 			end
-		elseif KittyCurrentMaxStacks == 7 then
+		elseif StackCap == 7 then
 			if ComboPoints < 3 then
 				AltSoundKey = "Combo5StackSound" .. ComboPoints
 			else
@@ -757,17 +454,16 @@ function KittyPlayOneSound(ComboPoints, EvenIfOff)
 			end
 		end
 		if AltSoundKey then
-			if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. KittyCurrentMaxStacks .. "]  No sound defined to trying alternate:") end
-			Filename = KittyCurrentSoundPack()[AltSoundKey]
+			Filename = SoundPath(SoundPack, AltSoundKey)
 		end
 	end
-	if not Filename then Filename = KittyDefaultSoundPack[SoundKey] end
+	if not Filename then Filename = SoundPath(KittyDefaultSoundPack, SoundKey) end
 	if not Filename then
-		VgerCore.Fail("Hear Kitty has no sound defined for " .. tostring(ComboPoints) .. "/" .. tostring(KittyCurrentMaxStacks) .. ".  Did an ability change?")
-		Filename = "Combo5StackSound1"
+		if KittyDebug then VgerCore.Message("No Hear Kitty sound for " .. ComboPoints .. "/" .. StackCap) end
+		return
 	end
-	if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. KittyCurrentMaxStacks .. "]  "  .. Filename) end
-	PlaySoundFile(Filename, KittyOptions.Channel)
+	if KittyDebug then VgerCore.Message("[" .. ComboPoints .. "/" .. StackCap .. "]  "  .. Filename) end
+	PlaySoundFile(Filename, Channel)
 end
 
 -- Returns the currently selected sound pack if available, or the default one if the selected one
@@ -780,11 +476,10 @@ end
 -- of the "0" sound effect.
 function KittyGetSoundDelay(Long)
 	local SoundPack = KittyCurrentSoundPack()
-	if Long then
-		return SoundPack.LongSoundDelay or KittyDefaultSoundPack.LongSoundDelay
-	else
-		return SoundPack.SoundDelay or KittyDefaultSoundPack.SoundDelay
-	end
+	local Key = Long and "LongSoundDelay" or "SoundDelay"
+	local Delay = SoundPack[Key]
+	if type(Delay) == "number" and Delay > 0 and Delay < math.huge then return Delay end
+	return KittyDefaultSoundPack[Key]
 end
 
 -- Displays Hear Kitty usage information.
@@ -792,29 +487,6 @@ function KittyUsage()
 	VgerCore.Message(" ")
 	VgerCore.MultilineMessage(KittyLocal.Usage, VgerCore.Color.Blue)
 	VgerCore.Message(" ")
-end
-
--- Based on a unit, spell ID, and filters, return stack information for a specific spell.
--- Parameters:
---    Unit: The unit to check, such as "player".
---    Filters: Filters to specify which types of auras to look at, such as "PLAYER HELPFUL".  (See C_UnitAuras.GetAuraDataByIndex documentation for specifics.)
---    SpellID: The spell ID to look for, such as 123456.
--- Returns:
---    Stacks: The stack information, which could be:
---        nil: The buff isn't present.
---        0: The buff is present, but doesn't stack.
---        1+: The buff is present, and has this many stacks. 
-function KittyAuraStacks(Unit, Filters, SpellID)
-	-- Starting in Midnight and Forever, we no longer have access to buff information during combat.
-	if VgerCore.SecretRestrictions then return nil end
-
-	local i
-	for i = 1, BUFF_MAX_DISPLAY do
-		local AuraData = C_UnitAuras.GetAuraDataByIndex(Unit, i, Filters)
-		if not AuraData then break end -- We ran out of buffs
-		if AuraData.spellId == SpellID then return AuraData.applications end
-		--VgerCore.Message(Unit .. " #" .. i .. ": " .. AuraData.name .. " " .. tostring(AuraData.spellId) .. " x " .. tostring(AuraData.applications))
-	end
 end
 
 ------------------------------------------------------------
@@ -843,7 +515,11 @@ function KittySelectSoundPack(Name)
 		return
 	end
 
-	KittyOptions.SoundPack = Name
+	addon.SetSoundPackPreference(Name)
+end
+
+function addon.SetSoundPackPreference(Name)
+	SetOption("SoundPack", Name)
 end
 
 -- Returns the internal name of the currently selected sound pack.
@@ -891,12 +567,7 @@ end
 
 KittyCoreFrame:SetScript("OnEvent", KittyOnEvent)
 
-KittyCoreFrame:RegisterEvent("VARIABLES_LOADED")
-KittyCoreFrame:RegisterEvent("UNIT_AURA")
-KittyCoreFrame:RegisterEvent("UNIT_POWER_UPDATE")
-if VgerCore.SpecsExist then
-	KittyCoreFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-end
+KittyCoreFrame:RegisterEvent("ADDON_LOADED")
 
 -- Register the default sound pack
 KittyRegisterSoundPack(KittyDefaultSoundPackInternalName, KittyDefaultSoundPack)
